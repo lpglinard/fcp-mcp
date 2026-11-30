@@ -923,6 +923,7 @@ def test_changed_references_fail_but_repeated_media_refs_snapshot_once(setup):
         "factory_escape",
         "scoped_external",
         pytest.param("native_uid", marks=REQUIRES_INSTALLED_FCP),
+        pytest.param("cloud_uid", marks=REQUIRES_INSTALLED_FCP),
     ],
 )
 def test_effect_policy_checks_trusted_factory_containment(setup, monkeypatch, mode):
@@ -942,14 +943,15 @@ def test_effect_policy_checks_trusted_factory_containment(setup, monkeypatch, mo
         effect.set("uid", ".../linked.moti")
     elif mode == "scoped_external":
         effect.set("src", outside.as_uri())
+    elif mode == "cloud_uid":
+        effect.set("uid", "Cloud:3C001C44-127B-4BC7-A47F-4C3A088BA972")
     root = ET.fromstring(setup[1].read_text())
     root.find("resources").append(effect)
     setup[1].write_text(ET.tostring(root, encoding="unicode"))
-    if mode == "native_uid":
+    if mode in {"native_uid", "cloud_uid"}:
         _, prepared = prepare(setup)
-        assert (
-            ET.parse(prepared.candidate.path).find("resources/effect").get("uid")
-            == "FFGaussianBlur"
+        assert ET.parse(prepared.candidate.path).find("resources/effect").get("uid") == (
+            effect.get("uid")
         )
     else:
         with pytest.raises(FCPMCPError) as error:

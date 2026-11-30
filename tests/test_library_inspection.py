@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import plistlib
 from pathlib import Path
 
@@ -238,11 +239,20 @@ def test_keyed_archive_cycles_dates_and_data_are_bounded():
     assert decoded == {"self": None, "when": 817732671.5, "blob": "<3 bytes>"}
 
 
-_NOVA = Path.home() / "Movies" / "Nova.fcpbundle"
+# Opt-in check against a real probe library built by importing FCPXML into
+# Final Cut Pro Creator Studio, e.g.
+# FCP_MCP_PROBE_LIBRARY=~/Movies/Nova.fcpbundle with event/project "UID Probe 1"
+# whose clips P1 (Cloud uid) and P4 (built-in template) kept their effects while
+# P2/P3 (MotionVFX FxPlug uids) and P5 (native uid) lost them.
+_PROBE_LIBRARY = os.environ.get("FCP_MCP_PROBE_LIBRARY", "")
+_NOVA = Path(_PROBE_LIBRARY).expanduser() if _PROBE_LIBRARY else Path()
 _PROBE = _NOVA / "UID Probe 1" / "UID Probe 1" / library_inspection.DATABASE_NAME
 
 
-@pytest.mark.skipif(not _PROBE.is_file(), reason="The Nova.fcpbundle probe library is absent")
+@pytest.mark.skipif(
+    not _PROBE_LIBRARY or not _PROBE.is_file(),
+    reason="Set FCP_MCP_PROBE_LIBRARY to a probe library to run this live check",
+)
 def test_live_nova_probe_library_keeps_the_expected_effects():
     inspection = library_inspection.inspect_library(_NOVA, event="UID Probe 1")
     (project,) = inspection.events[0].projects
@@ -252,3 +262,9 @@ def test_live_nova_probe_library_keeps_the_expected_effects():
     assert [effect.effect_id for effect in clips["P4"].effects] == [BUILTIN_UID]
     for name in ("P2", "P3", "P5"):
         assert clips[name].effects == ()
+    second = library_inspection.inspect_library(_NOVA, event="fcp-mcp teste UID 2")
+    if second.events and second.events[0].projects:
+        q_clips = {clip.name.split()[0]: clip for clip in second.events[0].projects[0].clips}
+        for name in ("Q1", "Q2", "Q4"):
+            assert [effect.effect_id[:2] for effect in q_clips[name].effects] == ["~/"]
+        assert q_clips["Q3"].effects == ()

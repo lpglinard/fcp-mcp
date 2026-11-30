@@ -30,7 +30,6 @@ from __future__ import annotations
 import re
 import sqlite3
 from collections import defaultdict
-from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -363,6 +362,3 @@ def inspect_library(
         result.events.append(inspected_event)
     return result
 
-
-def applied_effect_uids(clips: Iterable[ClipInfo]) -> set[str]:
-    return {effect.effect_id for clip in clips for effect in clip.effects if effect.effect_id}
