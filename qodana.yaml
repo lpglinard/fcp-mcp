@@ -28,7 +28,7 @@ exclude:
   - name: PyUnusedLocalVariableInspection
   # Fires on every Enum `.value` (typed as a property descriptor) and on deliberate
   # `str(object)` formatting of untyped JSON/SQLite values; all hits are false positives.
-  - name: PyStringConversionWithoutDunderMethod
+  - name: PyStringConversionWithoutDunderMethodInspection
 
 include:
   - name: CheckDependencyLicenses
