@@ -6269,7 +6269,9 @@ def fcp_list_motionvfx(
     fcpxml_add_transition_template or fcpxml_add_connected_generator, and
     the MotionVFX plug-ins it embeds. Queued items that are not installed
     have installed=false and no uid. Do not use "FxPlug:<UUID>" for these
-    plug-ins: Final Cut drops it on import. A missing store, app, or folder
+    plug-ins: Final Cut was observed to drop it on import for mFilmLook and
+    mFlare 2, and the import bridge refuses it for every bundled MotionVFX
+    plug-in. A missing store, app, or folder
     is reported in warnings, not as an error.
 
     Args:

@@ -945,6 +945,11 @@ def test_effect_policy_checks_trusted_factory_containment(setup, monkeypatch, mo
         effect.set("src", outside.as_uri())
     elif mode == "cloud_uid":
         effect.set("uid", "Cloud:3C001C44-127B-4BC7-A47F-4C3A088BA972")
+        monkeypatch.setattr(
+            bridge,
+            "cloud_catalog_uuids",
+            lambda: frozenset({"3C001C44-127B-4BC7-A47F-4C3A088BA972"}),
+        )
     root = ET.fromstring(setup[1].read_text())
     root.find("resources").append(effect)
     setup[1].write_text(ET.tostring(root, encoding="unicode"))
