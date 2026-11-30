@@ -368,7 +368,8 @@ the viewer.
    templates) and Apple catalog effects (`Cloud:<UUID>`) are identified by
    their FCPXML `uid`; look it up with `fcp_search_motion_templates`
    (recipe 10) or `fcp_list_motionvfx` (recipe 13). Do not use
-   `FxPlug:<UUID>` for MotionVFX plug-ins: Final Cut drops it. The uid below
+   `FxPlug:<UUID>` for MotionVFX plug-ins: Final Cut was observed to drop it
+   (mFilmLook, mFlare 2), and the import bridge refuses it. The uid below
    is an example:
 
 ```tool-call
@@ -642,14 +643,23 @@ B-Roll, import it, and confirm Final Cut kept both."
 **What you get back:** MotionVFX items with token, category, pack folder,
 uid and embedded plug-ins; the bundled MotionVFX plug-ins and the mExtension
 content browser; catalog records with `Cloud:` uids; and, after the import,
-each project's clips with the effects Final Cut stored, plus
-`missing_effect_uids`.
+each event's and project's clips with the effects Final Cut stored, effects
+not under a clip's effect stack (`unattributed_effects`), the stores'
+`effectReferences`, and per expected uid a `match` (`clip`, `unattributed`,
+`referenced` or null) plus `missing_effect_uids`.
 
-**Limits:** Final Cut silently drops `FxPlug:<UUID>` uids of its bundled
-MotionVFX plug-ins, absolute file paths used as uids, and unknown native
-names, so a missing uid in `fcp_inspect_library` means the import lost the
-effect. A MotionVFX template downloaded while Final Cut was running can be
-dropped too; relaunch Final Cut and import again. `Cloud:` uids are verified
-for effects; titles, transitions and generators share the form but are
-unverified. The library is read from private copies of its databases, so
-changes Final Cut has not saved yet do not appear.
+**Limits:** Final Cut was observed to silently drop the `FxPlug:<UUID>` uids
+of the bundled MotionVFX plug-ins mFilmLook and mFlare 2 (the other bundled
+MotionVFX plug-ins are refused by extension), absolute file paths used as
+uids, and unknown native names; dropped uids did not appear in
+`effectReferences` either. For video effects applied to clips, a missing uid
+in `fcp_inspect_library` means the import lost the effect. Titles,
+transitions and generators have not been checked against a real library:
+they may be stored outside a clip's effect stack, so expect `match`
+`unattributed` or `referenced` for them, and treat a missing title or
+transition uid as likely but unconfirmed loss. A MotionVFX template
+downloaded while Final Cut was running can be dropped too; relaunch Final Cut
+and import again. `Cloud:` uids are verified for effects; titles,
+transitions and generators share the form but are unverified. The library
+is read from private copies of its databases, so changes Final Cut has not
+saved yet do not appear.

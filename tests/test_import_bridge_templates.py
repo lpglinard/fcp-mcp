@@ -28,6 +28,7 @@ def roots(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text("<ozml/>", encoding="utf-8")
     monkeypatch.setattr(bridge, "motionvfx_plugin_uuids", frozenset)
+    monkeypatch.setattr(bridge, "cloud_catalog_uuids", frozenset)
     monkeypatch.setattr(
         bridge,
         "template_roots",

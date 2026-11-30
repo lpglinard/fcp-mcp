@@ -1204,15 +1204,28 @@ class LibraryEventRecord(BaseModel):
     name: str
     path: str
     clips: list[LibraryClipRecord]
+    unattributed_effects: list[LibraryEffectRecord]
+    effect_references: list[str]
     projects: list[LibraryProjectRecord]
 
 
 class ExpectedEffectRecord(BaseModel):
+    """Whether an expected effect uid survived in the library.
+
+    ``match`` is the strongest evidence found: ``clip`` (applied to a clip
+    through its effect stack), ``unattributed`` (an effect object with this
+    uid exists in a store but is not under a clip's effect stack, as titles,
+    transitions and generators may be), ``referenced`` (only listed in a
+    store's effectReferences), or ``None`` (missing).
+    """
+
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     uid: str
     found: bool
+    match: Literal["clip", "unattributed", "referenced"] | None
     clips: list[str]
+    scopes: list[str]
     referenced: bool
 
 

@@ -140,8 +140,39 @@ def bridge_app(app, monkeypatch):
     monkeypatch.setattr(bridge, "find_final_cut_pro", lambda: app)
 
 
-def test_import_bridge_accepts_cloud_uids_without_disk_lookup(bridge_app):
+def test_import_bridge_accepts_cloud_uids_listed_in_the_catalog(bridge_app):
     bridge.check_effects(_document({"name": "Halves", "uid": f"Cloud:{CLOUD_EFFECT_UUID}"}))
+    bridge.check_effects(
+        _document({"name": "Halves", "uid": f"Cloud:{CLOUD_EFFECT_UUID.lower()}"})
+    )
+
+
+@pytest.mark.parametrize(
+    "uid",
+    [
+        "Cloud:00000000-0000-0000-0000-000000000000",
+        # A typo in the last digit of a real catalog UUID.
+        f"Cloud:{CLOUD_EFFECT_UUID[:-1]}0",
+    ],
+)
+def test_import_bridge_reports_cloud_uids_missing_from_the_catalog(bridge_app, uid):
+    with pytest.raises(FCPMCPError) as caught:
+        bridge.check_effects(
+            _document(
+                {"name": "Halves", "uid": f"Cloud:{CLOUD_EFFECT_UUID}"},
+                {"name": "Ghost", "uid": uid},
+            )
+        )
+    assert caught.value.code is ErrorCode.DEPENDENCY_MISSING
+    assert caught.value.details["missing"] == [f"Ghost ({uid}, not in the content catalog)"]
+
+
+def test_import_bridge_reports_cloud_uids_missing_without_final_cut(monkeypatch):
+    monkeypatch.setattr(bridge, "template_roots", list)
+    monkeypatch.setattr(bridge, "find_final_cut_pro", lambda: None)
+    with pytest.raises(FCPMCPError) as caught:
+        bridge.check_effects(_document({"name": "Halves", "uid": f"Cloud:{CLOUD_EFFECT_UUID}"}))
+    assert caught.value.code is ErrorCode.DEPENDENCY_MISSING
 
 
 @pytest.mark.parametrize(

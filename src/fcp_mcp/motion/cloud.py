@@ -17,13 +17,13 @@ but have not been verified by an import.
 
 from __future__ import annotations
 
-import plistlib
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
 from ..utils.apps import InstalledApp, find_final_cut_pro
+from ..utils.plist_file import non_empty_str, read_plist_dict
 from ..utils.strings_file import read_strings
 
 CLOUD_UID_PREFIX = "Cloud:"
@@ -101,13 +101,8 @@ def registry_roots(app: InstalledApp | None, *, home: Path | None = None) -> lis
 
 def preferred_locales() -> list[str]:
     """The user's preferred languages (``AppleLanguages``), e.g. ``["pt-BR"]``."""
-    preferences = Path.home() / "Library/Preferences/.GlobalPreferences.plist"
-    try:
-        with preferences.open("rb") as handle:
-            data = plistlib.load(handle)
-    except (OSError, plistlib.InvalidFileException, ValueError):
-        return []
-    languages = data.get("AppleLanguages") if isinstance(data, dict) else None
+    data = read_plist_dict(Path.home() / "Library/Preferences/.GlobalPreferences.plist")
+    languages = data.get("AppleLanguages") if data is not None else None
     if not isinstance(languages, list):
         return []
     return [item for item in languages if isinstance(item, str)]
@@ -124,18 +119,8 @@ def _lproj_candidates(locales: Iterable[str]) -> list[str]:
     return names
 
 
-def _read_plist(path: Path) -> dict[str, object] | None:
-    try:
-        with path.open("rb") as handle:
-            data = plistlib.load(handle)
-    except (OSError, plistlib.InvalidFileException, ValueError):
-        return None
-    return data if isinstance(data, dict) else None
-
-
 def _text(data: dict[str, object], key: str) -> str | None:
-    value = data.get(key)
-    return value if isinstance(value, str) and value else None
+    return non_empty_str(data.get(key))
 
 
 def _version_key(path: Path) -> tuple[int, ...]:
@@ -173,7 +158,7 @@ def _template(
     bundled: bool,
     downloaded: bool,
 ) -> CloudTemplate | None:
-    info = _read_plist(package / "Contents/Info.plist")
+    info = read_plist_dict(package / "Contents/Info.plist")
     if info is None:
         return None
     identifier = _text(info, "CFBundleIdentifier")

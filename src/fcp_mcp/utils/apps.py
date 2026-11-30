@@ -8,10 +8,11 @@ in each candidate's ``Info.plist`` instead of a fixed path.
 
 from __future__ import annotations
 
-import plistlib
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+
+from .plist_file import read_plist_dict
 
 # Ordered by preference when several editions are installed.
 FINAL_CUT_PRO_BUNDLE_IDS = (
@@ -49,13 +50,7 @@ class InstalledApp:
 
 
 def _read_info(bundle: Path) -> dict[str, object] | None:
-    info = bundle / "Contents" / "Info.plist"
-    try:
-        with info.open("rb") as handle:
-            data = plistlib.load(handle)
-    except (OSError, plistlib.InvalidFileException, ValueError):
-        return None
-    return data if isinstance(data, dict) else None
+    return read_plist_dict(bundle / "Contents" / "Info.plist")
 
 
 def _candidates(search_roots: Iterable[Path]) -> list[Path]:

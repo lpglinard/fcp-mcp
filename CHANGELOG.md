@@ -84,10 +84,15 @@ All notable changes to fcp-mcp are documented here. Format based on
   `bundled` and `downloaded` fields, and `source` may be `"cloud"`.
 - `fcp_inspect_library` (all profiles, read-only) lists a `.fcpbundle`'s
   events and projects with each clip's applied (non-intrinsic) effects
-  (display name, effect uid, effect type), unattributed effects, and the
-  project's `effectReferences`; `expected_effect_uids` reports which uids
-  Final Cut kept after an import. Every database is copied (with `-wal`/`-shm`)
-  and opened read-only.
+  (display name, effect uid, effect type), and for each event and project
+  the effects not under a clip's effect stack (`unattributed_effects`) and
+  the store's `effectReferences`. `expected_effect_uids` reports each uid as
+  found with a `match` of `clip`, `unattributed` (titles, transitions and
+  generators may be stored this way; unverified against a real library) or
+  `referenced` (only in `effectReferences`), or missing. Every database is
+  copied (with `-journal`/`-wal`/`-shm`), brought to its last committed state
+  in the private copy (rolling back a hot journal left by an unfinished
+  Final Cut write), and read through a read-only connection.
 - WORKFLOWS.md recipe 13: MotionVFX and Apple catalog effects, then verify
   the import with `fcp_inspect_library`.
 
@@ -124,12 +129,16 @@ All notable changes to fcp-mcp are documented here. Format based on
 - `fcpxml_prepare_import` accepts installed user Motion templates (`~/…`),
   built-in templates from every built-in root (including generators and
   transitions), Apple catalog `Cloud:<UUID>` uids, and `FxPlug:<UUID>` uids;
-  uninstalled templates are refused with a list of what is missing.
+  uninstalled templates and `Cloud:` uids whose UUID is not in the installed
+  Final Cut's content catalog are refused with a list of what is missing.
   `FxPlug:` uids of the MotionVFX plug-ins bundled in Final Cut Pro Creator
-  Studio are refused, because Final Cut drops them on import.
+  Studio are refused as a policy: Final Cut was observed to drop the mFilmLook
+  and mFlare 2 uids on import, and the other bundled MotionVFX plug-ins are
+  refused by extension.
 - `fcpxml_add_video_effect` and the docs no longer recommend `FxPlug:<UUID>`
-  for third-party plug-ins: Final Cut Pro Creator Studio silently drops it
-  for the bundled MotionVFX plug-ins (as well as absolute paths and
+  for third-party plug-ins: Final Cut Pro Creator Studio was observed to
+  drop it silently for the bundled MotionVFX plug-ins mFilmLook and mFlare 2
+  (as well as absolute paths and
   `FFGaussianBlur`); MotionVFX is applied through its templates, and a
   template downloaded while Final Cut is running may need a relaunch.
 - The FCPXML parser reads an asset's media URL from its

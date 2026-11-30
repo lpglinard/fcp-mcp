@@ -10,8 +10,10 @@ user Motion Templates folder,
 ``pluginUUID="..."``. The extension tracks downloads in a Core Data store,
 ``~/Library/Group Containers/PTN9T2S29T.com.apple.motionvfx/Model.sqlite``.
 
-Final Cut drops ``FxPlug:<UUID>`` uids for these bundled plug-ins on FCPXML
-import; apply MotionVFX through the templates' ``~/`` uids instead.
+Final Cut was observed to drop the ``FxPlug:<UUID>`` uids of the bundled
+mFilmLook and mFlare 2 plug-ins on FCPXML import (the other bundled plug-ins
+are assumed to behave the same and are refused by the import bridge); apply
+MotionVFX through the templates' ``~/`` uids instead.
 
 Everything here is read-only: the store is read through a private copy.
 """
@@ -19,7 +21,6 @@ Everything here is read-only: the store is read through a private copy.
 from __future__ import annotations
 
 import json
-import plistlib
 import re
 import sqlite3
 from collections.abc import Iterable
@@ -28,6 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ..utils.apps import InstalledApp
+from ..utils.plist_file import non_empty_str, read_plist_dict
 from ..utils.sqlite_snapshot import read_only_snapshot
 from ..utils.strings_file import read_strings
 from . import library
@@ -130,22 +132,9 @@ def store_path(home: Path | None = None) -> Path:
     return (home if home is not None else Path.home()) / STORE_RELATIVE
 
 
-def _read_plist(path: Path) -> dict[str, object] | None:
-    try:
-        with path.open("rb") as handle:
-            data = plistlib.load(handle)
-    except (OSError, plistlib.InvalidFileException, ValueError):
-        return None
-    return data if isinstance(data, dict) else None
-
-
-def _string(value: object) -> str | None:
-    return value if isinstance(value, str) and value else None
-
-
 def _display_name(bundle: Path, entry: dict[str, object], fallback: str) -> str:
-    key = _string(entry.get("displayName")) or fallback
-    table = _string(entry.get("stringsFileName")) or "InfoPlist"
+    key = non_empty_str(entry.get("displayName")) or fallback
+    table = non_empty_str(entry.get("stringsFileName")) or "InfoPlist"
     for lproj in ("en.lproj", "Base.lproj"):
         strings = read_strings(bundle / "Contents/Resources" / lproj / f"{table}.strings")
         if strings and strings.get(key):
@@ -163,10 +152,10 @@ def bundled_plugins(app: InstalledApp | None) -> list[PlugIn]:
         return []
     plugins: list[PlugIn] = []
     for kit in kits:
-        info = _read_plist(kit / "Contents/Info.plist")
+        info = read_plist_dict(kit / "Contents/Info.plist")
         if info is None:
             continue
-        bundle_id = _string(info.get("CFBundleIdentifier")) or ""
+        bundle_id = non_empty_str(info.get("CFBundleIdentifier")) or ""
         if not bundle_id.startswith(MOTIONVFX_BUNDLE_PREFIX):
             continue
         groups = {
@@ -179,12 +168,12 @@ def bundled_plugins(app: InstalledApp | None) -> list[PlugIn]:
         for entry in entries:
             if ON_SCREEN_CONTROL in (entry.get("protocolNames") or []):
                 for supported in entry.get("supportedPlugins") or []:
-                    if isinstance(supported, str) and _string(entry.get("uuid")):
+                    if isinstance(supported, str) and non_empty_str(entry.get("uuid")):
                         companions.setdefault(supported.upper(), []).append(
                             str(entry["uuid"]).upper()
                         )
         for entry in entries:
-            uuid = _string(entry.get("uuid"))
+            uuid = non_empty_str(entry.get("uuid"))
             protocols = [p for p in entry.get("protocolNames") or [] if isinstance(p, str)]
             if uuid is None or ON_SCREEN_CONTROL in protocols:
                 continue
@@ -197,7 +186,7 @@ def bundled_plugins(app: InstalledApp | None) -> list[PlugIn]:
                     group=groups.get(str(entry.get("group"))),
                     bundle_id=bundle_id,
                     bundle_path=kit,
-                    version=_string(info.get("CFBundleShortVersionString")),
+                    version=non_empty_str(info.get("CFBundleShortVersionString")),
                     companion_uuids=tuple(companions.get(uuid.upper(), [])),
                 )
             )
@@ -213,13 +202,13 @@ def content_browser(app: InstalledApp | None) -> ContentBrowser | None:
     except OSError:
         return None
     for extension in extensions:
-        info = _read_plist(extension / "Contents/Info.plist")
+        info = read_plist_dict(extension / "Contents/Info.plist")
         if info is not None and info.get("CFBundleIdentifier") == CONTENT_BROWSER_ID:
             return ContentBrowser(
-                name=_string(info.get("CFBundleDisplayName")) or extension.stem,
+                name=non_empty_str(info.get("CFBundleDisplayName")) or extension.stem,
                 bundle_id=CONTENT_BROWSER_ID,
                 path=extension,
-                version=_string(info.get("CFBundleShortVersionString")),
+                version=non_empty_str(info.get("CFBundleShortVersionString")),
             )
     return None
 
@@ -273,7 +262,7 @@ def read_store(path: Path) -> Store:
                 store.collections.append(
                     StoreCollection(
                         collection_id=str(collection_id or data.get("collection_id") or ""),
-                        slug=_string(data.get("collection_slug")),
+                        slug=non_empty_str(data.get("collection_slug")),
                         downloaded_at=_unix_date(
                             downloaded if downloaded is not None else data.get("downloaded_date")
                         ),
@@ -285,16 +274,16 @@ def read_store(path: Path) -> Store:
                 "SELECT ZPAYLOAD FROM ZDOWNLOADQUEUEITEM ORDER BY ZORDERINDEX"
             ):
                 data = _payload(payload)
-                token = _string(data.get("token"))
+                token = non_empty_str(data.get("token"))
                 if token is None:
                     continue
                 version = data.get("version")
                 store.queue.append(
                     StoreItem(
                         token=token,
-                        name=_string(data.get("name")) or token,
-                        kind=_string(data.get("kind")),
-                        folder=_string(data.get("folder")),
+                        name=non_empty_str(data.get("name")) or token,
+                        kind=non_empty_str(data.get("kind")),
+                        folder=non_empty_str(data.get("folder")),
                         version=str(version) if version is not None else None,
                     )
                 )

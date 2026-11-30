@@ -23,6 +23,7 @@ from fcp_mcp.contracts import ErrorCode, FCPMCPError
 from fcp_mcp.fcp_control.import_staging import ImportStaging, SealedImport, read_source
 from fcp_mcp.fcpxml.time_utils import RationalTime
 from fcp_mcp.fcpxml.validator import FCPXMLValidator
+from fcp_mcp.motion import cloud as cloud_catalog
 from fcp_mcp.motion import library as motion_library
 from fcp_mcp.motion import motionvfx
 from fcp_mcp.motion.cloud import is_cloud_uid
@@ -207,22 +208,36 @@ def motionvfx_plugin_uuids() -> frozenset[str]:
     return frozenset(uuids)
 
 
+def cloud_catalog_uuids() -> frozenset[str]:
+    """Upper-cased UUIDs of the installed Final Cut Pro's ``Cloud:`` content catalog."""
+    templates = cloud_catalog.scan_registries(
+        cloud_catalog.registry_roots(find_final_cut_pro())
+    )
+    return frozenset(template.uuid.upper() for template in templates)
+
+
 def _check_effect(
     effect: ET.Element,
     roots: list[TemplateRoot],
     motionvfx_uuids: frozenset[str] = frozenset(),
+    cloud_uuids: frozenset[str] = frozenset(),
 ) -> str | None:
     """Validate one ``<effect>`` resource; return a description if it is missing.
 
     Accepted: Motion templates by uid (``.../`` built-in, resolved against
     every built-in root; ``~/`` relative to the user Motion Templates folder)
-    that exist on disk, Apple content catalog uids ``Cloud:<UUID>``,
-    ``FxPlug:<UUID>`` plug-in uids, and native uids without path characters.
+    that exist on disk, Apple content catalog uids ``Cloud:<UUID>`` whose UUID
+    is in the installed app's catalog (``cloud_uuids``), ``FxPlug:<UUID>``
+    plug-in uids, and native uids without path characters. Templates and
+    catalog uids that are not installed are reported as missing.
+
     ``FxPlug:`` uids of the MotionVFX plug-ins bundled in Final Cut Pro
-    Creator Studio are refused: Final Cut drops them on import, and MotionVFX
-    is applied through its ``~/`` templates instead. ``src`` locators must
-    point at the resolved template and are removed so Final Cut resolves the
-    uid itself.
+    Creator Studio are refused as a policy: Final Cut was observed to drop the
+    uids of mFilmLook and mFlare 2 on import, and the other bundled MotionVFX
+    plug-ins (and their on-screen-control companions) are refused by
+    extension. MotionVFX is applied through its ``~/`` templates instead.
+    ``src`` locators must point at the resolved template and are removed so
+    Final Cut resolves the uid itself.
     """
     uid, src = effect.get("uid", ""), effect.get("src")
     template_prefix = next(
@@ -279,9 +294,12 @@ def _check_effect(
     if _FXPLUG_UID.match(uid) and uid.split(":", 1)[1].upper() in motionvfx_uuids:
         raise _coded(
             ErrorCode.UNSUPPORTED_CONTRACT,
-            f"Final Cut drops FxPlug uids of its bundled MotionVFX plug-ins: {uid}",
+            "FxPlug uids of the MotionVFX plug-ins bundled in Final Cut are refused "
+            f"(Final Cut was observed to drop mFilmLook and mFlare 2 uids on import): {uid}",
             "Apply MotionVFX through its Motion template uid (~/...) from fcp_list_motionvfx.",
         )
+    if is_cloud_uid(uid) and uid.split(":", 1)[1].upper() not in cloud_uuids:
+        return f"{effect.get('name') or effect.get('id', '')} ({uid}, not in the content catalog)"
     return None
 
 
@@ -291,16 +309,24 @@ def check_effects(root: ET.Element) -> None:
         return
     roots = template_roots()
     plugin_uuids = motionvfx_plugin_uuids()
+    cloud_uuids = (
+        cloud_catalog_uuids()
+        if any(is_cloud_uid(effect.get("uid", "")) for effect in effects)
+        else frozenset()
+    )
     missing = [
-        item for effect in effects if (item := _check_effect(effect, roots, plugin_uuids))
+        item
+        for effect in effects
+        if (item := _check_effect(effect, roots, plugin_uuids, cloud_uuids))
     ]
     if missing:
         raise FCPMCPError(
             ErrorCode.DEPENDENCY_MISSING,
-            "Motion templates are not installed: " + "; ".join(missing),
+            "Effects are not installed: " + "; ".join(missing),
             {
                 "missing": missing,
-                "hint": "Install the templates or remove them; Final Cut would render them as missing.",
+                "hint": "Install the templates or use a uid listed by fcp_search_motion_templates; "
+                "Final Cut drops or renders missing effects without saying so.",
             },
         )
 

@@ -19,10 +19,15 @@ stores:
   ``effectType``; the project's ``FFMediaEventProject`` row lists
   ``effectReferences``).
 
-Every store is copied (with ``-wal``/``-shm`` siblings) to a temporary folder
-and opened read-only. The purpose is to confirm that Final Cut kept the
-effects an FCPXML import asked for: Final Cut drops unknown effect uids
-silently.
+Effects that the clip walk above cannot attribute to a clip (for example a
+title, transition or generator reaching its effect through a relationship
+other than an effect stack) are kept as ``unattributed_effects`` of their
+event or project store, together with the store's ``effectReferences``.
+
+Every store is copied (with ``-journal``/``-wal``/``-shm`` siblings) to a
+temporary folder, brought to its last committed state and opened read-only.
+The purpose is to confirm that Final Cut kept the effects an FCPXML import
+asked for: Final Cut drops unknown effect uids silently.
 """
 
 from __future__ import annotations
@@ -100,6 +105,8 @@ class EventInspection:
     name: str
     path: Path
     clips: list[ClipInfo] = field(default_factory=list)
+    unattributed_effects: list[EffectInfo] = field(default_factory=list)
+    effect_references: list[str] = field(default_factory=list)
     projects: list[ProjectInspection] = field(default_factory=list)
 
 
@@ -336,9 +343,13 @@ def inspect_library(
         inspected_event = EventInspection(name=event_dir.name, path=event_dir)
         if not project and event_db.is_file():
             try:
-                inspected_event.clips = inspect_database(event_db).clips
+                event_store = inspect_database(event_db)
             except (LibraryDatabaseError, sqlite3.Error, OSError) as error:
                 result.warnings.append(f"{event_db}: {error}")
+            else:
+                inspected_event.clips = event_store.clips
+                inspected_event.unattributed_effects = event_store.unattributed_effects
+                inspected_event.effect_references = event_store.effect_references
         for project_dir in project_dirs:
             project_db = project_dir / DATABASE_NAME
             if not _matches(project_dir.name, project):

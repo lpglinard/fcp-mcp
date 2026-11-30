@@ -157,6 +157,35 @@ def test_snapshot_copies_sidecars_and_opens_read_only(tmp_path):
         writer.close()
 
 
+def test_snapshot_rolls_back_a_hot_journal_left_by_an_unfinished_write(tmp_path):
+    # Final Cut library stores use a rollback journal. While a write is in
+    # progress the main file already holds uncommitted pages and the
+    # ``-journal`` holds the originals; the snapshot must show the last
+    # committed state, not the torn one.
+    store = tmp_path / "Event Store" / "CurrentVersion.fcpevent"
+    store.parent.mkdir()
+    writer = sqlite3.connect(store, isolation_level=None)
+    try:
+        writer.execute("CREATE TABLE item (id INTEGER PRIMARY KEY, value TEXT)")
+        writer.executemany("INSERT INTO item (value) VALUES (?)", [("old" * 50,)] * 2000)
+        writer.execute("PRAGMA cache_size = 1")  # force uncommitted pages to spill
+        writer.execute("BEGIN")
+        writer.execute("UPDATE item SET value = ?", ("new" * 50,))
+        journal = store.with_name(store.name + "-journal")
+        assert journal.is_file()
+        with read_only_snapshot(store) as connection:
+            values = connection.execute(
+                "SELECT substr(value, 1, 3), count(*) FROM item GROUP BY 1"
+            ).fetchall()
+            with pytest.raises(sqlite3.OperationalError):
+                connection.execute("CREATE TABLE nope (x)")
+        assert values == [("old", 2000)]
+        assert journal.is_file()  # the original journal is left alone
+        writer.execute("ROLLBACK")
+    finally:
+        writer.close()
+
+
 def test_missing_store_app_and_folder_are_warnings(tmp_path, monkeypatch):
     monkeypatch.setattr(utility_paths, "motion_templates_dir", lambda: tmp_path / "none")
     monkeypatch.setattr(motionvfx, "store_path", lambda home=None: tmp_path / "Model.sqlite")

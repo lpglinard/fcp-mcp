@@ -163,15 +163,88 @@ def test_tool_reports_expected_effects(library, policy):
     expected = {record.uid: record for record in result.expected_effects}
     assert list(expected) == [CLOUD_UID, USER_UID, DROPPED_UID]
     assert expected[CLOUD_UID].found and expected[CLOUD_UID].referenced
+    assert expected[CLOUD_UID].match == "clip"
     assert expected[CLOUD_UID].clips == ["UID Probe/Probe/P1 cloud"]
     assert sorted(expected[USER_UID].clips) == [
         "Other Event/Other Project/Q1",
         "Other Event/Q1",
         "UID Probe/Probe/lab_clip - v2",
     ]
+    assert expected[DROPPED_UID].match is None
     assert result.missing_effect_uids == [DROPPED_UID]
     assert "P2 dropped: no effects" in outcome.text
     assert "Expected effects found: 2/3; missing: " + DROPPED_UID in outcome.text
+
+
+TITLE_UID = "~/Titles.localized/DesignStudio/Typo Title AB12/Typo Title AB12.moti"
+GENERATOR_UID = ".../Generators.localized/Solids.localized/Custom.localized/Custom.motn"
+EVENT_ONLY_UID = "~/Transitions.localized/DesignStudio/Swipe CD34/Swipe CD34.motr"
+
+
+@pytest.fixture
+def title_library(tmp_path: Path) -> Path:
+    """A project whose title and generator reach their effects outside an effect stack."""
+    bundle = tmp_path / "Movies" / "Titles.fcpbundle"
+    project = EventDatabase()
+    project.add("FFMediaEventProject", md={"displayName": "Titles", "isProject": True,
+                                           "effectReferences": [TITLE_UID, GENERATOR_UID]})
+    title = project.add("FFAnchoredGenerator", md={"displayName": "Typo Title"})
+    title_effect = project.add("FFMotionEffect", md={
+        "displayName": "Typo Title", "effectID": TITLE_UID, "effectType": "effect.video.title",
+    })
+    project.relate(title, "effect", title_effect)
+    generator = project.add("FFAnchoredGenerator", md={"displayName": "Custom"})
+    generator_effect = project.add("FFMotionEffect", md={
+        "displayName": "Custom", "effectID": GENERATOR_UID,
+        "effectType": "effect.video.generator",
+    })
+    project.relate(generator, "effect", generator_effect)
+    project.write(bundle / "Event" / "Titles" / library_inspection.DATABASE_NAME)
+    event = EventDatabase()
+    event.add("FFMediaEventProject", md={"displayName": "Event",
+                                         "effectReferences": [EVENT_ONLY_UID]})
+    event.add("FFMotionEffect", md={"displayName": "Loose", "effectID": "FFGaussianBlur"})
+    event.write(bundle / "Event" / library_inspection.DATABASE_NAME)
+    return bundle
+
+
+def test_effects_outside_a_clip_stack_and_event_data_are_kept(title_library):
+    inspection = library_inspection.inspect_library(title_library)
+
+    (event,) = inspection.events
+    assert [effect.effect_id for effect in event.unattributed_effects] == ["FFGaussianBlur"]
+    assert event.effect_references == [EVENT_ONLY_UID]
+    (project,) = event.projects
+    assert [effect.effect_id for effect in project.unattributed_effects] == [
+        TITLE_UID,
+        GENERATOR_UID,
+    ]
+    assert all(clip.effects == () for clip in project.clips)
+
+
+def test_tool_counts_titles_generators_and_event_references_as_found(title_library, policy):
+    outcome = server.fcp_inspect_library(
+        str(title_library),
+        expected_effect_uids=json.dumps(
+            [TITLE_UID, GENERATOR_UID, "FFGaussianBlur", EVENT_ONLY_UID, DROPPED_UID]
+        ),
+    )
+
+    result = outcome.structured
+    expected = {record.uid: record for record in result.expected_effects}
+    assert expected[TITLE_UID].match == "unattributed"
+    assert expected[TITLE_UID].scopes == ["Event/Titles"]
+    assert expected[TITLE_UID].clips == [] and expected[TITLE_UID].referenced
+    assert expected[GENERATOR_UID].found and expected[GENERATOR_UID].match == "unattributed"
+    assert expected["FFGaussianBlur"].scopes == ["Event"]
+    assert expected[EVENT_ONLY_UID].match == "referenced"
+    assert expected[EVENT_ONLY_UID].found and expected[EVENT_ONLY_UID].scopes == []
+    assert expected[DROPPED_UID].match is None and not expected[DROPPED_UID].found
+    assert result.missing_effect_uids == [DROPPED_UID]
+    assert result.events[0].effect_references == [EVENT_ONLY_UID]
+    assert [e.effect_id for e in result.events[0].unattributed_effects] == ["FFGaussianBlur"]
+    assert f"(not on a clip) Typo Title ({TITLE_UID})" in outcome.text
+    assert f"{EVENT_ONLY_UID}: referenced" in outcome.text
 
 
 @pytest.mark.parametrize(
@@ -262,6 +335,9 @@ def test_live_nova_probe_library_keeps_the_expected_effects():
     assert [effect.effect_id for effect in clips["P4"].effects] == [BUILTIN_UID]
     for name in ("P2", "P3", "P5"):
         assert clips[name].effects == ()
+    # Final Cut does not keep dropped uids in effectReferences either.
+    assert DROPPED_UID not in project.effect_references
+    assert set(project.effect_references) == {CLOUD_UID, BUILTIN_UID}
     second = library_inspection.inspect_library(_NOVA, event="fcp-mcp teste UID 2")
     if second.events and second.events[0].projects:
         q_clips = {clip.name.split()[0]: clip for clip in second.events[0].projects[0].clips}

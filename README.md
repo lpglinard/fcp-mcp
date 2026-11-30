@@ -339,11 +339,14 @@ Conflicting embedded destinations are rejected. Motion template uids must name
 an installed template: built-in `.../` uids are resolved against every built-in
 template root of the installed Final Cut Pro, and user `~/` uids against
 `~/Movies/Motion Templates.localized` (titles, effects, transitions and
-generators). Missing templates are listed and the preparation is refused;
-Apple catalog `Cloud:<UUID>`, `FxPlug:<UUID>` and native effect uids pass
-through, except `FxPlug:` uids of the MotionVFX plug-ins bundled in Final Cut
-Pro Creator Studio, which Final Cut drops on import (apply MotionVFX through
-its `~/` template uids from `fcp_list_motionvfx`). Locator resources are
+generators). Apple catalog `Cloud:<UUID>` uids must name a package in the
+installed Final Cut's content catalog. Missing templates and catalog uids are
+listed and the preparation is refused; `FxPlug:<UUID>` and native effect uids
+pass through, except `FxPlug:` uids of the MotionVFX plug-ins bundled in Final
+Cut Pro Creator Studio, which are refused as a policy: Final Cut was observed
+to drop the mFilmLook and mFlare 2 uids on import, and the other bundled
+MotionVFX plug-ins are refused by extension (apply MotionVFX through its `~/`
+template uids from `fcp_list_motionvfx`). Locator resources are
 rejected. Media bookmarks are removed in favor of the reviewed snapshot URLs.
 
 Final Cut Pro is found by bundle id (`com.apple.FinalCut`, `com.apple.FinalCutApp`,

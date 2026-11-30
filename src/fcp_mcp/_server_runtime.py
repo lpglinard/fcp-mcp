@@ -11,12 +11,12 @@ import logging
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import asdict, dataclass
 from itertools import pairwise
 from math import isfinite
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import unquote as url_unquote
 
 from typing_extensions import Self
@@ -254,6 +254,12 @@ from .tool_metadata import (
 )
 from .utils.atomic_write import AtomicWriteReceipt, atomic_replace_bytes
 from .workflow.surface import register_workflow_surface
+
+if TYPE_CHECKING:
+    from .fcp_control import library_inspection
+    from .motion.cloud import CloudTemplate
+    from .motion.library import MotionTemplate
+    from .motion.motionvfx import MotionVFXItem
 
 logger = logging.getLogger(__name__)
 
@@ -3128,11 +3134,12 @@ def fcpxml_add_video_effect(
     ".../Effects.localized/<...>.moef"; user templates
     "~/Effects.localized/<...>.moef" (relative to the Motion Templates
     folder); Apple catalog effects "Cloud:<UUID>". MotionVFX is applied
-    through its templates (uid from fcp_list_motionvfx): Final Cut silently
-    drops "FxPlug:<UUID>" uids of the bundled MotionVFX plug-ins (mFilmLook,
-    mFlare 2, ...), absolute paths, and "FFGaussianBlur". A template
-    downloaded while Final Cut is running may also be dropped until Final
-    Cut is relaunched. After importing, verify with fcp_inspect_library.
+    through its templates (uid from fcp_list_motionvfx): Final Cut was
+    observed to silently drop "FxPlug:<UUID>" uids of the bundled MotionVFX
+    plug-ins mFilmLook and mFlare 2 (the import bridge refuses every bundled
+    MotionVFX plug-in uid by extension), absolute paths, and
+    "FFGaussianBlur". A template downloaded while Final Cut is running may
+    also be dropped until Final Cut is relaunched. After importing, verify with fcp_inspect_library.
 
     Args:
         path: Path to .fcpxml file
@@ -5967,7 +5974,7 @@ def fcp_list_motion_templates() -> ToolOutcome[MotionTemplateListResult]:
     )
 
 
-def _motion_template_record(template: Any) -> MotionTemplateRecord:
+def _motion_template_record(template: MotionTemplate) -> MotionTemplateRecord:
     return MotionTemplateRecord(
         category=template.category,
         name=template.name,
@@ -6067,7 +6074,7 @@ def fcp_search_motion_templates(
     )
 
 
-def _cloud_template_record(template: Any) -> MotionTemplateRecord:
+def _cloud_template_record(template: CloudTemplate) -> MotionTemplateRecord:
     group = [part for part in (template.catalog_category, template.theme) if part]
     return MotionTemplateRecord(
         category=template.category,
@@ -6218,8 +6225,9 @@ _MOTIONVFX_NOTES = [
     (
         "Apply MotionVFX through its Motion templates: use the item's uid "
         "(\"~/<Category>.localized/...\") as effect_uid/title_uid. Final Cut Pro "
-        "Creator Studio silently drops \"FxPlug:<UUID>\" uids for the bundled "
-        "MotionVFX plug-ins on FCPXML import."
+        "Creator Studio was observed to silently drop \"FxPlug:<UUID>\" uids of "
+        "the bundled mFilmLook and mFlare 2 plug-ins on FCPXML import, and "
+        "fcpxml_prepare_import refuses FxPlug uids of every bundled MotionVFX plug-in."
     ),
     (
         "Items that are queued but not installed have no uid; download them in "
@@ -6229,7 +6237,12 @@ _MOTIONVFX_NOTES = [
         "A template downloaded while Final Cut is running may be dropped on import "
         "until Final Cut registers it; relaunch Final Cut before importing."
     ),
-    "After importing, confirm the effects with fcp_inspect_library.",
+    (
+        "After importing, confirm the effects with fcp_inspect_library. Video "
+        "effects on clips report match \"clip\"; titles, transitions and "
+        "generators are unverified and may only report \"unattributed\" or "
+        "\"referenced\"."
+    ),
 ]
 
 
@@ -6281,7 +6294,7 @@ def fcp_list_motionvfx(
     loaded = motionvfx.load_library(app)
     words = query.lower().split()
 
-    def matches(item: Any) -> bool:
+    def matches(item: MotionVFXItem) -> bool:
         if installed_only and not item.installed:
             return False
         if wanted_kind and (item.category or "").lower() != wanted_kind:
@@ -6378,7 +6391,9 @@ def fcp_list_motionvfx(
     return ToolOutcome(text="\n".join(lines), structured=structured)
 
 
-def _library_effect_records(effects: Any) -> list[LibraryEffectRecord]:
+def _library_effect_records(
+    effects: Iterable[library_inspection.EffectInfo],
+) -> list[LibraryEffectRecord]:
     return [
         LibraryEffectRecord(
             display_name=effect.display_name,
@@ -6390,7 +6405,79 @@ def _library_effect_records(effects: Any) -> list[LibraryEffectRecord]:
     ]
 
 
-def _library_clip_records(clips: Any) -> list[LibraryClipRecord]:
+def _expected_effect_records(
+    expected: list[str],
+    events: Iterable[library_inspection.EventInspection],
+) -> list[ExpectedEffectRecord]:
+    """Match expected uids against clip effects, unattributed effects and references."""
+    applied: dict[str, list[str]] = {}
+    unattributed: dict[str, list[str]] = {}
+    referenced: set[str] = set()
+    for inspected_event in events:
+        scopes: list[
+            tuple[
+                str,
+                Iterable[library_inspection.ClipInfo],
+                Iterable[library_inspection.EffectInfo],
+                Iterable[str],
+            ]
+        ] = [
+            (
+                inspected_event.name,
+                inspected_event.clips,
+                inspected_event.unattributed_effects,
+                inspected_event.effect_references,
+            )
+        ]
+        scopes.extend(
+            (
+                f"{inspected_event.name}/{item.name}",
+                item.clips,
+                item.unattributed_effects,
+                item.effect_references,
+            )
+            for item in inspected_event.projects
+        )
+        for scope_name, clips, loose_effects, references in scopes:
+            referenced.update(references)
+            for clip in clips:
+                for effect in clip.effects:
+                    if effect.effect_id:
+                        applied.setdefault(effect.effect_id, []).append(
+                            f"{scope_name}/{clip.name}"
+                        )
+            for effect in loose_effects:
+                if effect.effect_id:
+                    places = unattributed.setdefault(effect.effect_id, [])
+                    if scope_name not in places:
+                        places.append(scope_name)
+    records: list[ExpectedEffectRecord] = []
+    for uid in expected:
+        match: Literal["clip", "unattributed", "referenced"] | None
+        if uid in applied:
+            match = "clip"
+        elif uid in unattributed:
+            match = "unattributed"
+        elif uid in referenced:
+            match = "referenced"
+        else:
+            match = None
+        records.append(
+            ExpectedEffectRecord(
+                uid=uid,
+                found=match is not None,
+                match=match,
+                clips=applied.get(uid, []),
+                scopes=unattributed.get(uid, []),
+                referenced=uid in referenced,
+            )
+        )
+    return records
+
+
+def _library_clip_records(
+    clips: Iterable[library_inspection.ClipInfo],
+) -> list[LibraryClipRecord]:
     return [
         LibraryClipRecord(
             name=clip.name,
@@ -6417,19 +6504,28 @@ def fcp_inspect_library(
 
     Use after an FCPXML import to confirm that Final Cut kept the intended
     effects (it drops unknown effect uids silently). Reads each event's and
-    project's CurrentVersion.fcpevent database through a private read-only
-    copy; the library is never modified and Final Cut may stay open (data
-    not yet saved by Final Cut may be missing). Per project it lists clips
-    with their applied effects (display name, effect uid, effect type;
-    intrinsic per-clip effects such as color conform and stabilization are
-    only counted) and the project's effectReferences. Clip order is by name,
-    not timeline order.
+    project's CurrentVersion.fcpevent database through a private copy brought
+    to its last committed state; the library is never modified and Final Cut
+    may stay open (data not yet saved by Final Cut may be missing). Per event
+    and project it lists clips with their applied effects (display name,
+    effect uid, effect type; intrinsic per-clip effects such as color conform
+    and stabilization are only counted), effects not under any clip's effect
+    stack (unattributed_effects), and the store's effectReferences. Clip order
+    is by name, not timeline order.
+
+    Each expected uid is reported with match "clip" (applied to a clip),
+    "unattributed" (present in a store but not under a clip's effect stack),
+    "referenced" (only in effectReferences) or null (missing). Only video
+    filters applied to clips have been checked against real imports; the
+    library layout of titles, transitions and generators is unverified, so
+    "unattributed" and "referenced" are weaker evidence that Final Cut kept
+    the effect.
 
     Args:
         library_path: Path to a .fcpbundle inside FCP_MCP_ALLOWED_ROOTS
         event: Case-insensitive substring of the event folder name (empty = all)
         project: Case-insensitive substring of the project folder name (empty = all projects; event browser clips are listed only when empty)
-        expected_effect_uids: JSON array of effect uids that must be applied to some clip in scope; each is reported found or missing
+        expected_effect_uids: JSON array of effect uids to look for in scope; each is reported found (with its match) or missing
     """
     from .fcp_control import library_inspection
 
@@ -6448,34 +6544,7 @@ def fcp_inspect_library(
             "No event or project matched in the library"
             + (f" (event={event!r}, project={project!r})" if event or project else ""),
         )
-    applied: dict[str, list[str]] = {}
-    referenced: set[str] = set()
-    for inspected_event in inspection.events:
-        scopes = [(inspected_event.name, inspected_event.clips, [])] + [
-            (
-                f"{inspected_event.name}/{item.name}",
-                item.clips,
-                item.effect_references,
-            )
-            for item in inspected_event.projects
-        ]
-        for scope_name, clips, references in scopes:
-            referenced.update(references)
-            for clip in clips:
-                for effect in clip.effects:
-                    if effect.effect_id:
-                        applied.setdefault(effect.effect_id, []).append(
-                            f"{scope_name}/{clip.name}"
-                        )
-    expected_records = [
-        ExpectedEffectRecord(
-            uid=uid,
-            found=uid in applied,
-            clips=applied.get(uid, []),
-            referenced=uid in referenced,
-        )
-        for uid in expected
-    ]
+    expected_records = _expected_effect_records(expected, inspection.events)
     structured = LibraryInspectionResult(
         library=str(library),
         events=[
@@ -6483,6 +6552,10 @@ def fcp_inspect_library(
                 name=inspected_event.name,
                 path=str(inspected_event.path),
                 clips=_library_clip_records(inspected_event.clips),
+                unattributed_effects=_library_effect_records(
+                    inspected_event.unattributed_effects
+                ),
+                effect_references=inspected_event.effect_references,
                 projects=[
                     LibraryProjectRecord(
                         name=item.name,
@@ -6510,6 +6583,14 @@ def fcp_inspect_library(
                     f"{effect.display_name} ({effect.effect_id})" for effect in clip.effects
                 )
                 lines.append(f"    {clip.name}: {effects or 'no effects'}")
+            lines.extend(
+                f"    (not on a clip) {effect.display_name} ({effect.effect_id})"
+                for effect in project_record.unattributed_effects
+            )
+        lines.extend(
+            f"  (event, not on a clip) {effect.display_name} ({effect.effect_id})"
+            for effect in event_record.unattributed_effects
+        )
     if expected:
         lines.append(
             f"Expected effects found: {len(expected) - len(structured.missing_effect_uids)}"
@@ -6519,6 +6600,11 @@ def fcp_inspect_library(
                 if structured.missing_effect_uids
                 else ""
             )
+        )
+        lines.extend(
+            f"  {record.uid}: {record.match}"
+            for record in structured.expected_effects
+            if record.match not in (None, "clip")
         )
     lines.extend(f"warning: {warning}" for warning in structured.warnings)
     return ToolOutcome(text="\n".join(lines), structured=structured)
