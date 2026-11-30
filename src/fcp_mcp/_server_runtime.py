@@ -96,6 +96,7 @@ from .result_models.fcpxml import (
     EDLImportResult,
     EffectInventoryResult,
     EffectParameterRecord,
+    ExpectedEffectRecord,
     ExportResult,
     FCPXMLDiffResult,
     FCPXMLGenerationResult,
@@ -111,6 +112,11 @@ from .result_models.fcpxml import (
     KeywordMutationRecord,
     KeywordMutationResult,
     KeywordRecord,
+    LibraryClipRecord,
+    LibraryEffectRecord,
+    LibraryEventRecord,
+    LibraryInspectionResult,
+    LibraryProjectRecord,
     MarkerBatchMutationResult,
     MarkerListResult,
     MarkerMutationRecord,
@@ -124,6 +130,12 @@ from .result_models.fcpxml import (
     MotionTemplateRecord,
     MotionTemplateSearchResult,
     MotionTemplateTextLayerRecord,
+    MotionVFXCollectionRecord,
+    MotionVFXContentBrowserRecord,
+    MotionVFXEmbeddedPlugInRecord,
+    MotionVFXItemRecord,
+    MotionVFXListResult,
+    MotionVFXPlugInRecord,
     PacingAnalysisResult,
     PacingHistogram,
     PacingRecord,
@@ -3110,15 +3122,17 @@ def fcpxml_add_video_effect(
     The <effect> resource is reused when one with exactly effect_uid exists;
     otherwise it is added. effect_uid is passed through verbatim. Get it
     from fcp_search_motion_templates / fcp_list_motion_templates (Motion
-    templates) or from an FCPXML Final Cut exported (fcpxml_list_effects).
-    Forms Final Cut uses: built-in templates ".../Effects.localized/<...>.moef";
-    templates in the user Motion Templates folder "~/Effects.localized/<...>.moef"
-    (relative to that folder; third-party FxPlug plug-ins such as film looks
-    usually ship this way, wrapping the plug-in); FxPlug filters used
-    directly "FxPlug:<UUID>"; native filters such as "FFGaussianBlur".
-    fcpxml_prepare_import accepts only factory ".../" uids (with
-    .moti/.moef/.motr/.mopn suffixes) or native uids without "/" or ":";
-    import other files with File > Import > XML.
+    templates and Apple's catalog), fcp_list_motionvfx (MotionVFX), or an
+    FCPXML Final Cut exported (fcpxml_list_effects). Forms Final Cut Pro
+    Creator Studio keeps on import: built-in templates
+    ".../Effects.localized/<...>.moef"; user templates
+    "~/Effects.localized/<...>.moef" (relative to the Motion Templates
+    folder); Apple catalog effects "Cloud:<UUID>". MotionVFX is applied
+    through its templates (uid from fcp_list_motionvfx): Final Cut silently
+    drops "FxPlug:<UUID>" uids of the bundled MotionVFX plug-ins (mFilmLook,
+    mFlare 2, ...), absolute paths, and "FFGaussianBlur". A template
+    downloaded while Final Cut is running may also be dropped until Final
+    Cut is relaunched. After importing, verify with fcp_inspect_library.
 
     Args:
         path: Path to .fcpxml file
@@ -5980,39 +5994,57 @@ def fcp_search_motion_templates(
     source: str = "",
     limit: int = 50,
 ) -> ToolOutcome[MotionTemplateSearchResult]:
-    """Search installed Motion templates by name, folder, category, or source.
+    """Search Motion templates by name, folder, category, or source.
 
     Same records as fcp_list_motion_templates (including the FCPXML uid),
-    filtered and capped so results stay small.
+    filtered and capped so results stay small. source "cloud" adds Apple's
+    content catalog of Final Cut Pro Creator Studio (split screens, titles,
+    transitions, generators): uid "Cloud:<UUID>", the English name plus the
+    name in the user's language (localized_name, the name Final Cut shows),
+    theme, and whether the package is bundled in the app and/or downloaded.
+    A "Cloud:" uid is verified to import for effects; titles, transitions and
+    generators share the namespace but are unverified. MotionVFX templates
+    are user templates; fcp_list_motionvfx lists them with their tokens.
 
     Args:
-        query: Case-insensitive text matched against the name, folders, and uid (all words must match)
+        query: Case-insensitive text matched against the name, localized name, folders, and uid (all words must match)
         category: Titles, Effects, Transitions, or Generators (empty = all)
-        source: "user", "built-in", or empty for both
+        source: "user", "built-in", "cloud", or empty for all
         limit: Maximum records to return (the total match count is always reported)
     """
-    from .motion import library
+    from .motion import cloud, library
 
     if category and category not in library.CATEGORY_EXTENSIONS:
         raise FCPMCPError(
             ErrorCode.INVALID_ARGUMENTS,
             "category must be one of: " + ", ".join(library.CATEGORY_EXTENSIONS),
         )
-    if source not in {"", "user", "built-in"}:
+    if source not in {"", "user", "built-in", "cloud"}:
         raise FCPMCPError(
             ErrorCode.INVALID_ARGUMENTS,
-            'source must be "user", "built-in", or empty',
+            'source must be "user", "built-in", "cloud", or empty',
         )
     if isinstance(limit, bool) or limit < 1:
         raise FCPMCPError(ErrorCode.INVALID_ARGUMENTS, "limit must be a positive integer")
     words = query.lower().split()
+    records: list[MotionTemplateRecord] = []
+    if source != "cloud":
+        records.extend(
+            _motion_template_record(template)
+            for template in library.list_templates()
+            if not source or template.source == source
+        )
+    if source in {"", "cloud"}:
+        records.extend(_cloud_template_record(template) for template in cloud.cloud_templates())
     matches = [
-        template
-        for template in library.list_templates()
-        if (not category or template.category == category)
-        and (not source or template.source == source)
+        record
+        for record in records
+        if (not category or record.category == category)
         and all(
-            word in " ".join([template.name, *template.group, template.uid]).lower()
+            word
+            in " ".join(
+                [record.name, record.localized_name or "", *record.group, record.uid]
+            ).lower()
             for word in words
         )
     ]
@@ -6020,13 +6052,39 @@ def fcp_search_motion_templates(
     return ToolOutcome(
         text="\n".join(
             [f"{len(matches)} templates match; showing {len(shown)}."]
-            + [f"{t.category}: {t.name} — {t.uid}" for t in shown]
+            + [
+                f"{t.category}: {t.name}"
+                + (f" ({t.localized_name})" if t.localized_name else "")
+                + f" — {t.uid}"
+                for t in shown
+            ]
         ),
         structured=MotionTemplateSearchResult(
             total=len(matches),
             truncated=len(matches) > len(shown),
-            templates=[_motion_template_record(template) for template in shown],
+            templates=shown,
         ),
+    )
+
+
+def _cloud_template_record(template: Any) -> MotionTemplateRecord:
+    group = [part for part in (template.catalog_category, template.theme) if part]
+    return MotionTemplateRecord(
+        category=template.category,
+        name=template.name,
+        path=str(template.path),
+        extension=template.extension,
+        uid=template.uid,
+        source="cloud",
+        root="Cloud Content" if template.downloaded else "Bundled Package",
+        group=group,
+        collection=template.catalog_category,
+        large_preview=None,
+        small_preview=None,
+        localized_name=template.localized_name,
+        theme=template.theme,
+        bundled=template.bundled,
+        downloaded=template.downloaded,
     )
 
 
@@ -6154,6 +6212,316 @@ def fcp_inspect_motion_template(
         ),
         structured=structured,
     )
+
+
+_MOTIONVFX_NOTES = [
+    (
+        "Apply MotionVFX through its Motion templates: use the item's uid "
+        "(\"~/<Category>.localized/...\") as effect_uid/title_uid. Final Cut Pro "
+        "Creator Studio silently drops \"FxPlug:<UUID>\" uids for the bundled "
+        "MotionVFX plug-ins on FCPXML import."
+    ),
+    (
+        "Items that are queued but not installed have no uid; download them in "
+        "Final Cut's MotionVFX browser (mExtension) first."
+    ),
+    (
+        "A template downloaded while Final Cut is running may be dropped on import "
+        "until Final Cut registers it; relaunch Final Cut before importing."
+    ),
+    "After importing, confirm the effects with fcp_inspect_library.",
+]
+
+
+@TOOLS.tool(
+    tool_class=ToolClass.INSPECT,
+    safety_hints=OFFLINE_READ,
+    result_model=MotionVFXListResult,
+)
+def fcp_list_motionvfx(
+    query: str = "",
+    kind: str = "",
+    installed_only: bool = False,
+    limit: int = 100,
+) -> ToolOutcome[MotionVFXListResult]:
+    """List the user's MotionVFX library as Final Cut Pro sees it (read-only).
+
+    Merges (a) MotionVFX templates installed in the user Motion Templates
+    folder (DesignStudio, "motionVFX Freebies", or any template embedding a
+    bundled MotionVFX plug-in), (b) the mExtension store (downloaded
+    collections, download-queue items by token, favorites, recently used),
+    and (c) the MotionVFX FxPlug plug-ins bundled in Final Cut Pro Creator
+    Studio. Each installed item carries the exact FCPXML uid ("~/...") for
+    fcpxml_add_video_effect, fcpxml_add_connected_title,
+    fcpxml_add_transition_template or fcpxml_add_connected_generator, and
+    the MotionVFX plug-ins it embeds. Queued items that are not installed
+    have installed=false and no uid. Do not use "FxPlug:<UUID>" for these
+    plug-ins: Final Cut drops it on import. A missing store, app, or folder
+    is reported in warnings, not as an error.
+
+    Args:
+        query: Case-insensitive words matched against name, token, folder, category, and embedded plug-in names (all must match)
+        kind: Titles, Effects, Transitions, or Generators (case-insensitive; empty = all)
+        installed_only: Only templates installed on disk (with a uid)
+        limit: Maximum items to return (totals are always reported)
+    """
+    from .motion import library, motionvfx
+    from .utils.apps import find_final_cut_pro
+
+    categories = {name.lower(): name for name in library.CATEGORY_EXTENSIONS}
+    wanted_kind = kind.strip().lower()
+    if wanted_kind and wanted_kind not in categories:
+        raise FCPMCPError(
+            ErrorCode.INVALID_ARGUMENTS,
+            "kind must be one of: " + ", ".join(library.CATEGORY_EXTENSIONS),
+        )
+    if isinstance(limit, bool) or limit < 1:
+        raise FCPMCPError(ErrorCode.INVALID_ARGUMENTS, "limit must be a positive integer")
+    app = find_final_cut_pro()
+    loaded = motionvfx.load_library(app)
+    words = query.lower().split()
+
+    def matches(item: Any) -> bool:
+        if installed_only and not item.installed:
+            return False
+        if wanted_kind and (item.category or "").lower() != wanted_kind:
+            return False
+        haystack = " ".join(
+            [
+                item.name,
+                item.token or "",
+                item.folder or "",
+                item.category or "",
+                *(plugin.name for plugin in item.plugins),
+            ]
+        ).lower()
+        return all(word in haystack for word in words)
+
+    selected = [item for item in loaded.items if matches(item)]
+    shown = selected[:limit]
+    structured = MotionVFXListResult(
+        final_cut_path=str(app.path) if app else None,
+        templates_dir=str(loaded.templates_dir),
+        store_path=str(loaded.store_path),
+        store_found=loaded.store_found,
+        total=len(selected),
+        installed_total=sum(1 for item in selected if item.installed),
+        truncated=len(selected) > len(shown),
+        items=[
+            MotionVFXItemRecord(
+                name=item.name,
+                token=item.token,
+                category=item.category,
+                folder=item.folder,
+                installed=item.installed,
+                path=str(item.path) if item.path else None,
+                uid=item.uid,
+                plugins=[
+                    MotionVFXEmbeddedPlugInRecord(name=plugin.name, uuid=plugin.uuid)
+                    for plugin in item.plugins
+                ],
+                queued=item.queued,
+                store_version=item.store_version,
+                favorite=item.favorite,
+            )
+            for item in shown
+        ],
+        plugins=[
+            MotionVFXPlugInRecord(
+                name=plugin.name,
+                uuid=plugin.uuid,
+                kind=plugin.kind,
+                group=plugin.group,
+                bundle_id=plugin.bundle_id,
+                bundle_path=str(plugin.bundle_path),
+                version=plugin.version,
+                companion_uuids=list(plugin.companion_uuids),
+            )
+            for plugin in loaded.plugins
+        ],
+        content_browser=(
+            MotionVFXContentBrowserRecord(
+                name=loaded.content_browser.name,
+                bundle_id=loaded.content_browser.bundle_id,
+                path=str(loaded.content_browser.path),
+                version=loaded.content_browser.version,
+            )
+            if loaded.content_browser
+            else None
+        ),
+        collections=[
+            MotionVFXCollectionRecord(
+                collection_id=collection.collection_id,
+                slug=collection.slug,
+                downloaded_at=collection.downloaded_at,
+            )
+            for collection in loaded.collections
+        ],
+        favorites=loaded.favorites,
+        recently_used=loaded.recently_used,
+        notes=list(_MOTIONVFX_NOTES),
+        warnings=loaded.warnings,
+    )
+    lines = [
+        (
+            f"{structured.total} MotionVFX items match "
+            f"({structured.installed_total} installed); showing {len(shown)}. "
+            f"{len(structured.plugins)} bundled plug-ins."
+        ),
+    ]
+    lines.extend(
+        f"{item.category or '?'}: {item.name} [{item.token or '-'}] — "
+        + (item.uid or "not installed")
+        for item in structured.items
+    )
+    lines.extend(f"warning: {warning}" for warning in structured.warnings)
+    return ToolOutcome(text="\n".join(lines), structured=structured)
+
+
+def _library_effect_records(effects: Any) -> list[LibraryEffectRecord]:
+    return [
+        LibraryEffectRecord(
+            display_name=effect.display_name,
+            effect_id=effect.effect_id,
+            effect_type=effect.effect_type,
+            object_type=effect.object_type,
+        )
+        for effect in effects
+    ]
+
+
+def _library_clip_records(clips: Any) -> list[LibraryClipRecord]:
+    return [
+        LibraryClipRecord(
+            name=clip.name,
+            object_type=clip.object_type,
+            effects=_library_effect_records(clip.effects),
+            intrinsic_effect_count=clip.intrinsic_effect_count,
+        )
+        for clip in clips
+    ]
+
+
+@TOOLS.tool(
+    tool_class=ToolClass.INSPECT,
+    safety_hints=OFFLINE_READ,
+    result_model=LibraryInspectionResult,
+)
+def fcp_inspect_library(
+    library_path: str,
+    event: str = "",
+    project: str = "",
+    expected_effect_uids: str = "[]",
+) -> ToolOutcome[LibraryInspectionResult]:
+    """Inspect a Final Cut Pro library: events, projects, clips, applied effects.
+
+    Use after an FCPXML import to confirm that Final Cut kept the intended
+    effects (it drops unknown effect uids silently). Reads each event's and
+    project's CurrentVersion.fcpevent database through a private read-only
+    copy; the library is never modified and Final Cut may stay open (data
+    not yet saved by Final Cut may be missing). Per project it lists clips
+    with their applied effects (display name, effect uid, effect type;
+    intrinsic per-clip effects such as color conform and stabilization are
+    only counted) and the project's effectReferences. Clip order is by name,
+    not timeline order.
+
+    Args:
+        library_path: Path to a .fcpbundle inside FCP_MCP_ALLOWED_ROOTS
+        event: Case-insensitive substring of the event folder name (empty = all)
+        project: Case-insensitive substring of the project folder name (empty = all projects; event browser clips are listed only when empty)
+        expected_effect_uids: JSON array of effect uids that must be applied to some clip in scope; each is reported found or missing
+    """
+    from .fcp_control import library_inspection
+
+    library = _resolve_input(library_path, suffixes={".fcpbundle"}, kind="dir")
+    expected_raw = _load_json_list(expected_effect_uids, "expected_effect_uids")
+    if not all(isinstance(item, str) and item for item in expected_raw):
+        raise FCPMCPError(
+            ErrorCode.INVALID_ARGUMENTS,
+            "expected_effect_uids must be a JSON array of non-empty strings",
+        )
+    expected = list(dict.fromkeys(expected_raw))
+    inspection = library_inspection.inspect_library(library, event=event, project=project)
+    if not inspection.events:
+        raise FCPMCPError(
+            ErrorCode.TARGET_NOT_FOUND,
+            "No event or project matched in the library"
+            + (f" (event={event!r}, project={project!r})" if event or project else ""),
+        )
+    applied: dict[str, list[str]] = {}
+    referenced: set[str] = set()
+    for inspected_event in inspection.events:
+        scopes = [(inspected_event.name, inspected_event.clips, [])] + [
+            (
+                f"{inspected_event.name}/{item.name}",
+                item.clips,
+                item.effect_references,
+            )
+            for item in inspected_event.projects
+        ]
+        for scope_name, clips, references in scopes:
+            referenced.update(references)
+            for clip in clips:
+                for effect in clip.effects:
+                    if effect.effect_id:
+                        applied.setdefault(effect.effect_id, []).append(
+                            f"{scope_name}/{clip.name}"
+                        )
+    expected_records = [
+        ExpectedEffectRecord(
+            uid=uid,
+            found=uid in applied,
+            clips=applied.get(uid, []),
+            referenced=uid in referenced,
+        )
+        for uid in expected
+    ]
+    structured = LibraryInspectionResult(
+        library=str(library),
+        events=[
+            LibraryEventRecord(
+                name=inspected_event.name,
+                path=str(inspected_event.path),
+                clips=_library_clip_records(inspected_event.clips),
+                projects=[
+                    LibraryProjectRecord(
+                        name=item.name,
+                        path=str(item.path),
+                        clips=_library_clip_records(item.clips),
+                        unattributed_effects=_library_effect_records(item.unattributed_effects),
+                        effect_references=item.effect_references,
+                    )
+                    for item in inspected_event.projects
+                ],
+            )
+            for inspected_event in inspection.events
+        ],
+        expected_effects=expected_records,
+        missing_effect_uids=[record.uid for record in expected_records if not record.found],
+        warnings=inspection.warnings,
+    )
+    lines: list[str] = []
+    for event_record in structured.events:
+        lines.append(f"Event {event_record.name}: {len(event_record.projects)} projects")
+        for project_record in event_record.projects:
+            lines.append(f"  Project {project_record.name}:")
+            for clip in project_record.clips:
+                effects = ", ".join(
+                    f"{effect.display_name} ({effect.effect_id})" for effect in clip.effects
+                )
+                lines.append(f"    {clip.name}: {effects or 'no effects'}")
+    if expected:
+        lines.append(
+            f"Expected effects found: {len(expected) - len(structured.missing_effect_uids)}"
+            f"/{len(expected)}"
+            + (
+                "; missing: " + ", ".join(structured.missing_effect_uids)
+                if structured.missing_effect_uids
+                else ""
+            )
+        )
+    lines.extend(f"warning: {warning}" for warning in structured.warnings)
+    return ToolOutcome(text="\n".join(lines), structured=structured)
 
 
 @TOOLS.tool(

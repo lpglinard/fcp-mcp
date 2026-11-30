@@ -188,19 +188,19 @@ reviewable.
 
 | Profile | Tools | Prompts | Resources | Purpose |
 |---|---:|---:|---:|---|
-| `inspect` | 32 | 2 | 0 | Offline inspection and diagnostics |
-| `workflow` (default) | 36 | 3 | 3 | Reviewable transactional FCPXML edits |
-| `edit` | 92 | 5 | 3 | Direct offline mutation, import preparation, and workflows |
-| `full` | 113 | 5 | 3 | All offline tools and opt-in live FCP, media, and Compressor tools |
+| `inspect` | 34 | 2 | 0 | Offline inspection and diagnostics |
+| `workflow` (default) | 38 | 3 | 3 | Reviewable transactional FCPXML edits |
+| `edit` | 94 | 5 | 3 | Direct offline mutation, import preparation, and workflows |
+| `full` | 115 | 5 | 3 | All offline tools and opt-in live FCP, media, and Compressor tools |
 
-The 113 tools include the `youtube-mcp.materialized-clip-plan/v1` provenance
+The 115 tools include the `youtube-mcp.materialized-clip-plan/v1` provenance
 adapter, `fcpxml_generate_from_clip_plan`, in `edit` and `full` only. Live FCP
 control remains independently disabled unless `FCP_MCP_ENABLE_LIVE_CONTROL=1`;
 choosing `full` does not grant that authority.
 
-## Available Tools (113 in `full`)
+## Available Tools (115 in `full`)
 
-The full catalog combines 112 domain tools across 14 functional categories with
+The full catalog combines 114 domain tools across 14 functional categories with
 `fcp_doctor`.
 
 | Category | Count | What it does |
@@ -211,7 +211,7 @@ The full catalog combines 112 domain tools across 14 functional categories with
 | **heal** | 3 | Fix flash frames, fill gaps, remove silence |
 | **batch** | 4 | Markers, rename, role assign, apply transition across many clips |
 | **generate** | 6 | New project/timeline, rough cuts, montages, provenance-preserving clip-plan FCPXML, and editable projects from source recordings plus a cut list (any frame size, including 9:16) |
-| **templates** | 5 | List and save FCPXML templates; search installed Motion templates and inspect their published parameters; `fcpxml_apply_template` remains `unsupported_contract` in v0.3.0 |
+| **templates** | 7 | List and save FCPXML templates; search installed Motion templates and Apple's content catalog (`Cloud:<UUID>`) and inspect their published parameters; list the MotionVFX library with ready-to-use uids (`fcp_list_motionvfx`); inspect a Final Cut library's projects, clips and applied effects to verify an import (`fcp_inspect_library`); `fcpxml_apply_template` remains `unsupported_contract` in v0.3.0 |
 | **io** | 5 | Import SRT/EDL, export EDL + DaVinci Resolve XML + Premiere FCP7 XMEML |
 | **live** | 20 | AppleScript-backed library/events/projects, playback, menu/keyboard, share, and discovery |
 | **import bridge** | 3 | Validated destination-bound XML preparation, one approved native request, and metadata reconciliation |
@@ -340,7 +340,10 @@ an installed template: built-in `.../` uids are resolved against every built-in
 template root of the installed Final Cut Pro, and user `~/` uids against
 `~/Movies/Motion Templates.localized` (titles, effects, transitions and
 generators). Missing templates are listed and the preparation is refused;
-`FxPlug:<UUID>` and native effect uids pass through. Locator resources are
+Apple catalog `Cloud:<UUID>`, `FxPlug:<UUID>` and native effect uids pass
+through, except `FxPlug:` uids of the MotionVFX plug-ins bundled in Final Cut
+Pro Creator Studio, which Final Cut drops on import (apply MotionVFX through
+its `~/` template uids from `fcp_list_motionvfx`). Locator resources are
 rejected. Media bookmarks are removed in favor of the reviewed snapshot URLs.
 
 Final Cut Pro is found by bundle id (`com.apple.FinalCut`, `com.apple.FinalCutApp`,

@@ -363,10 +363,13 @@ the viewer.
 {"name":"fcpxml_add_connected_title","arguments":{"path":"vertical_2.fcpxml","text":"THE HOOK","timeline_offset":"0s","duration":"3s","lane":2,"font_size":96,"position_y":25,"output_path":"vertical_3.fcpxml"}}
 ```
 
-4. Apply a video effect to the speaker. Built-in effects and Motion-template
-   effects (including third-party FxPlug plug-ins that ship as `.moef`
-   templates) are identified by their FCPXML `uid`; look it up with
-   `fcp_search_motion_templates` (recipe 10). The uid below is an example:
+4. Apply a video effect to the speaker. Built-in effects, Motion-template
+   effects (third-party plug-ins such as MotionVFX ship as `.moef`
+   templates) and Apple catalog effects (`Cloud:<UUID>`) are identified by
+   their FCPXML `uid`; look it up with `fcp_search_motion_templates`
+   (recipe 10) or `fcp_list_motionvfx` (recipe 13). Do not use
+   `FxPlug:<UUID>` for MotionVFX plug-ins: Final Cut drops it. The uid below
+   is an example:
 
 ```tool-call
 {"name":"fcpxml_add_video_effect","arguments":{"path":"vertical_3.fcpxml","clip_name":"Talk","effect_name":"My Look","effect_uid":"~/Effects.localized/My Look/My Look.moef","output_path":"vertical_4.fcpxml"}}
@@ -589,3 +592,64 @@ Then compose on top (recipe 9) and import (recipe 11).
 
 **Limits:** sources must be inside the allowed roots. Boundaries snap to
 frames; an end more than one frame past a source is an error.
+
+---
+
+## 13. Use MotionVFX and Apple catalog effects, then verify the import
+
+**When to use:** Final Cut Pro Creator Studio, where MotionVFX content and
+Apple's catalog effects (split screens and similar) should land on clips
+through an FCPXML import.
+
+```
+You: "Put a MotionVFX split screen on Talk and Apple's Vertical Halves on
+B-Roll, import it, and confirm Final Cut kept both."
+```
+
+**Tools:**
+
+1. List the MotionVFX library. Installed items carry the exact uid to use;
+   queued items that are not downloaded yet have `installed: false` and no
+   uid:
+
+```tool-call
+{"name":"fcp_list_motionvfx","arguments":{"query":"split screen","kind":"Effects","installed_only":true}}
+```
+
+2. Find Apple catalog effects. Search matches the English name and the name
+   Final Cut shows in your language:
+
+```tool-call
+{"name":"fcp_search_motion_templates","arguments":{"query":"vertical halves","source":"cloud","limit":5}}
+```
+
+3. Apply both uids:
+
+```tool-call
+{"name":"fcpxml_add_video_effect","arguments":{"path":"edit.fcpxml","clip_name":"Talk","effect_name":"Split Screen KYP5","effect_uid":"~/Effects.localized/DesignStudio/Split Screen KYP5/Split Screen KYP5.moef","output_path":"edit_1.fcpxml"}}
+```
+
+```tool-call
+{"name":"fcpxml_add_video_effect","arguments":{"path":"edit_1.fcpxml","clip_name":"B-Roll","effect_name":"Vertical Halves","effect_uid":"Cloud:3C001C44-127B-4BC7-A47F-4C3A088BA972","output_path":"edit_2.fcpxml"}}
+```
+
+4. Import (recipe 11), then check what Final Cut kept:
+
+```tool-call
+{"name":"fcp_inspect_library","arguments":{"library_path":"/Users/you/Movies/My Library.fcpbundle","project":"Edit","expected_effect_uids":"[\"~/Effects.localized/DesignStudio/Split Screen KYP5/Split Screen KYP5.moef\", \"Cloud:3C001C44-127B-4BC7-A47F-4C3A088BA972\"]"}}
+```
+
+**What you get back:** MotionVFX items with token, category, pack folder,
+uid and embedded plug-ins; the bundled MotionVFX plug-ins and the mExtension
+content browser; catalog records with `Cloud:` uids; and, after the import,
+each project's clips with the effects Final Cut stored, plus
+`missing_effect_uids`.
+
+**Limits:** Final Cut silently drops `FxPlug:<UUID>` uids of its bundled
+MotionVFX plug-ins, absolute file paths used as uids, and unknown native
+names, so a missing uid in `fcp_inspect_library` means the import lost the
+effect. A MotionVFX template downloaded while Final Cut was running can be
+dropped too; relaunch Final Cut and import again. `Cloud:` uids are verified
+for effects; titles, transitions and generators share the form but are
+unverified. The library is read from private copies of its databases, so
+changes Final Cut has not saved yet do not appear.

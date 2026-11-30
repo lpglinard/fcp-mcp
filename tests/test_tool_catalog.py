@@ -72,6 +72,8 @@ EXPECTED_TOOLS = {
     "fcp_list_motion_templates",
     "fcp_search_motion_templates",
     "fcp_inspect_motion_template",
+    "fcp_list_motionvfx",
+    "fcp_inspect_library",
     "fcp_list_share_destinations",
     "fcp_discover_effects",
     "fcpxml_list_templates",
@@ -127,10 +129,10 @@ EXPECTED_TOOLS = {
 }
 
 
-def test_full_catalog_is_exactly_113_annotated_tools():
+def test_full_catalog_is_exactly_115_annotated_tools():
     tools = asyncio.run(mcp.list_tools())
     assert {tool.name for tool in tools} == EXPECTED_TOOLS
-    assert len(tools) == 113
+    assert len(tools) == 115
     assert all(tool.annotations is not None for tool in tools)
 
 
@@ -156,7 +158,7 @@ def test_real_no_environment_default_exposes_workflow_safe_catalog():
     )
     catalog = json.loads(completed.stdout)
 
-    assert len(catalog["tools"]) == 36
+    assert len(catalog["tools"]) == 38
     assert catalog["tools"][0] == "fcp_doctor"
     assert catalog["tools"][-1] == "fcpxml_workflow_cancel"
     assert "fcpxml_add_marker" not in catalog["tools"]

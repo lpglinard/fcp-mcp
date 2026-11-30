@@ -10,7 +10,7 @@ import pytest
 
 from fcp_mcp import server
 from fcp_mcp.config import RuntimeConfig
-from fcp_mcp.motion import library
+from fcp_mcp.motion import cloud, library
 from fcp_mcp.security.paths import PathPolicy
 from fcp_mcp.utils import paths as utility_paths
 
@@ -37,6 +37,7 @@ def environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     shutil.copy2(FIXTURES / "motion" / "Synthetic Glow.moef", target)
     monkeypatch.setattr(utility_paths, "motion_templates_dir", lambda: user)
     monkeypatch.setattr(library, "builtin_template_roots", list)
+    monkeypatch.setattr(cloud, "cloud_templates", list)
     config = RuntimeConfig.from_env(
         {
             "FCP_MCP_OUTPUT_DIR": str(tmp_path),

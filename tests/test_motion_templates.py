@@ -14,7 +14,7 @@ from fcp_mcp import server
 from fcp_mcp.config import RuntimeConfig
 from fcp_mcp.contracts import ErrorCode, FCPMCPError
 from fcp_mcp.fcpxml.validator import FCPXMLValidator
-from fcp_mcp.motion import library
+from fcp_mcp.motion import cloud, library
 from fcp_mcp.security.paths import PathPolicy
 from fcp_mcp.utils import paths as utility_paths
 from scripts.apple_dtd_gate import validate_fcpxml
@@ -61,6 +61,7 @@ def roots(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
     _place(builtin_b, "Titles.localized/Simple.localized/Plain.localized/Plain.moti")
     _place(builtin_b, "Transitions.localized/Dissolves.localized/Fade.localized/Fade.motr")
     monkeypatch.setattr(utility_paths, "motion_templates_dir", lambda: user)
+    monkeypatch.setattr(cloud, "cloud_templates", list)
     monkeypatch.setattr(
         library,
         "builtin_template_roots",
@@ -140,7 +141,7 @@ def test_search_filters_and_caps(roots):
 
 @pytest.mark.parametrize(
     "kwargs",
-    [{"category": "Sounds"}, {"source": "cloud"}, {"limit": 0}],
+    [{"category": "Sounds"}, {"source": "icloud"}, {"limit": 0}],
 )
 def test_search_rejects_bad_filters(roots, kwargs):
     with pytest.raises(FCPMCPError) as caught:

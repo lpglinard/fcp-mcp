@@ -1011,12 +1011,17 @@ class MotionTemplateRecord(BaseModel):
     # Added after v0.3.0; the three fields above keep their meaning.
     extension: str
     uid: str
-    source: Literal["user", "built-in"]
+    source: Literal["user", "built-in", "cloud"]
     root: str
     group: list[str]
     collection: str | None
     large_preview: str | None
     small_preview: str | None
+    # Cloud catalog fields (Final Cut Pro Creator Studio); None for templates on disk.
+    localized_name: str | None = None
+    theme: str | None = None
+    bundled: bool | None = None
+    downloaded: bool | None = None
 
 
 class MotionTemplateListResult(BaseModel):
@@ -1089,6 +1094,137 @@ class MotionTemplateInspectionResult(BaseModel):
     truncated: bool
     text_layers: list[MotionTemplateTextLayerRecord]
     plugins: list[MotionTemplatePluginRecord]
+
+
+class MotionVFXEmbeddedPlugInRecord(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    uuid: str
+
+
+class MotionVFXItemRecord(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    token: str | None
+    category: str | None
+    folder: str | None
+    installed: bool
+    path: str | None
+    uid: str | None
+    plugins: list[MotionVFXEmbeddedPlugInRecord]
+    queued: bool
+    store_version: str | None
+    favorite: bool
+
+
+class MotionVFXPlugInRecord(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    uuid: str
+    kind: str
+    group: str | None
+    bundle_id: str
+    bundle_path: str
+    version: str | None
+    companion_uuids: list[str]
+
+
+class MotionVFXCollectionRecord(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    collection_id: str
+    slug: str | None
+    downloaded_at: str | None
+
+
+class MotionVFXContentBrowserRecord(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    bundle_id: str
+    path: str
+    version: str | None
+
+
+class MotionVFXListResult(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    schema_version: Literal["1"] = "1"
+    final_cut_path: str | None
+    templates_dir: str
+    store_path: str
+    store_found: bool
+    total: int
+    installed_total: int
+    truncated: bool
+    items: list[MotionVFXItemRecord]
+    plugins: list[MotionVFXPlugInRecord]
+    content_browser: MotionVFXContentBrowserRecord | None
+    collections: list[MotionVFXCollectionRecord]
+    favorites: list[str]
+    recently_used: list[str]
+    notes: list[str]
+    warnings: list[str]
+
+
+class LibraryEffectRecord(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    display_name: str | None
+    effect_id: str | None
+    effect_type: str | None
+    object_type: str
+
+
+class LibraryClipRecord(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    object_type: str
+    effects: list[LibraryEffectRecord]
+    intrinsic_effect_count: int
+
+
+class LibraryProjectRecord(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    path: str
+    clips: list[LibraryClipRecord]
+    unattributed_effects: list[LibraryEffectRecord]
+    effect_references: list[str]
+
+
+class LibraryEventRecord(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    path: str
+    clips: list[LibraryClipRecord]
+    projects: list[LibraryProjectRecord]
+
+
+class ExpectedEffectRecord(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    uid: str
+    found: bool
+    clips: list[str]
+    referenced: bool
+
+
+class LibraryInspectionResult(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    schema_version: Literal["1"] = "1"
+    library: str
+    events: list[LibraryEventRecord]
+    expected_effects: list[ExpectedEffectRecord]
+    missing_effect_uids: list[str]
+    warnings: list[str]
 
 
 class ShareDestinationListResult(BaseModel):

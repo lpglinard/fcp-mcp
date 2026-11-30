@@ -24,6 +24,8 @@ from fcp_mcp.fcp_control.import_staging import ImportStaging, SealedImport, read
 from fcp_mcp.fcpxml.time_utils import RationalTime
 from fcp_mcp.fcpxml.validator import FCPXMLValidator
 from fcp_mcp.motion import library as motion_library
+from fcp_mcp.motion import motionvfx
+from fcp_mcp.motion.cloud import is_cloud_uid
 from fcp_mcp.motion.library import TemplateRoot
 from fcp_mcp.profiles import ApprovalMode
 from fcp_mcp.result_models.common import ArtifactReference
@@ -196,14 +198,31 @@ def template_roots() -> list[TemplateRoot]:
     return motion_library.template_roots()
 
 
-def _check_effect(effect: ET.Element, roots: list[TemplateRoot]) -> str | None:
+def motionvfx_plugin_uuids() -> frozenset[str]:
+    """UUIDs (with on-screen-control companions) of the bundled MotionVFX plug-ins."""
+    uuids: set[str] = set()
+    for plugin in motionvfx.bundled_plugins(find_final_cut_pro()):
+        uuids.add(plugin.uuid)
+        uuids.update(plugin.companion_uuids)
+    return frozenset(uuids)
+
+
+def _check_effect(
+    effect: ET.Element,
+    roots: list[TemplateRoot],
+    motionvfx_uuids: frozenset[str] = frozenset(),
+) -> str | None:
     """Validate one ``<effect>`` resource; return a description if it is missing.
 
     Accepted: Motion templates by uid (``.../`` built-in, resolved against
     every built-in root; ``~/`` relative to the user Motion Templates folder)
-    that exist on disk, ``FxPlug:<UUID>`` plug-in uids, and native uids
-    without path characters. ``src`` locators must point at the resolved
-    template and are removed so Final Cut resolves the uid itself.
+    that exist on disk, Apple content catalog uids ``Cloud:<UUID>``,
+    ``FxPlug:<UUID>`` plug-in uids, and native uids without path characters.
+    ``FxPlug:`` uids of the MotionVFX plug-ins bundled in Final Cut Pro
+    Creator Studio are refused: Final Cut drops them on import, and MotionVFX
+    is applied through its ``~/`` templates instead. ``src`` locators must
+    point at the resolved template and are removed so Final Cut resolves the
+    uid itself.
     """
     uid, src = effect.get("uid", ""), effect.get("src")
     template_prefix = next(
@@ -247,12 +266,21 @@ def _check_effect(effect: ET.Element, roots: list[TemplateRoot]) -> str | None:
             )
         effect.attrib.pop("src", None)
         return None
-    path_like = "/" in uid or "\\" in uid or (":" in uid and not _FXPLUG_UID.match(uid))
+    path_like = "/" in uid or "\\" in uid or (
+        ":" in uid and not _FXPLUG_UID.match(uid) and not is_cloud_uid(uid)
+    )
     if src is not None or path_like:
         raise _coded(
             ErrorCode.UNSUPPORTED_CONTRACT,
             "External effect locator is unsupported",
-            "Use an installed Motion template uid, an FxPlug:<UUID> uid, or a native effect uid.",
+            "Use an installed Motion template uid, a Cloud:<UUID> catalog uid, "
+            "an FxPlug:<UUID> uid, or a native effect uid.",
+        )
+    if _FXPLUG_UID.match(uid) and uid.split(":", 1)[1].upper() in motionvfx_uuids:
+        raise _coded(
+            ErrorCode.UNSUPPORTED_CONTRACT,
+            f"Final Cut drops FxPlug uids of its bundled MotionVFX plug-ins: {uid}",
+            "Apply MotionVFX through its Motion template uid (~/...) from fcp_list_motionvfx.",
         )
     return None
 
@@ -262,7 +290,10 @@ def check_effects(root: ET.Element) -> None:
     if not effects:
         return
     roots = template_roots()
-    missing = [item for effect in effects if (item := _check_effect(effect, roots))]
+    plugin_uuids = motionvfx_plugin_uuids()
+    missing = [
+        item for effect in effects if (item := _check_effect(effect, roots, plugin_uuids))
+    ]
     if missing:
         raise FCPMCPError(
             ErrorCode.DEPENDENCY_MISSING,
@@ -553,7 +584,7 @@ class ImportBridge:
                 "Media is snapshotted within the configured artifact byte budget; FCP is asked to copy assets.",
                 "Snapshots are retained for asynchronous app reads, including after metadata observation.",
                 "Read-only staging protects ordinary tool writes, not malicious same-user or privileged processes.",
-                "Motion templates must be installed: built-in (.../) and user Motion Templates (~/) uids are checked on disk; locator resources are unsupported.",
+                "Motion templates must be installed: built-in (.../) and user Motion Templates (~/) uids are checked on disk; Cloud:<UUID> catalog uids pass through; locator resources are unsupported.",
                 "Apple may create a library if the target disappears before it processes the request.",
                 "Warnings remain visible. Preparation requires an existing library.",
             ],

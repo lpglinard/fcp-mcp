@@ -16,17 +16,17 @@ PageT = TypeVar("PageT")
 
 EXPECTED = {
     "inspect": {
-        "tool_count": 32,
+        "tool_count": 34,
         "prompts": {"qc-check", "youtube-chapters"},
         "resource_count": 0,
     },
     "workflow": {
-        "tool_count": 36,
+        "tool_count": 38,
         "prompts": {"qc-check", "cleanup", "youtube-chapters"},
         "resource_count": 3,
     },
     "edit": {
-        "tool_count": 92,
+        "tool_count": 94,
         "prompts": {
             "qc-check",
             "rough-cut",
@@ -37,7 +37,7 @@ EXPECTED = {
         "resource_count": 3,
     },
     "full": {
-        "tool_count": 113,
+        "tool_count": 115,
         "prompts": {
             "qc-check",
             "rough-cut",

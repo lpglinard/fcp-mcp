@@ -67,6 +67,29 @@ All notable changes to fcp-mcp are documented here. Format based on
   published text parameter can carry the text.
 - WORKFLOWS.md recipe 10: inspect a Motion template and apply it with
   parameters.
+- `fcp_list_motionvfx` (all profiles, read-only) lists the user's MotionVFX
+  library as Final Cut Pro Creator Studio sees it: installed MotionVFX
+  templates (DesignStudio, "motionVFX Freebies", or any template embedding a
+  bundled MotionVFX plug-in) with token, category, pack folder, path, the
+  exact FCPXML `~/…` uid and the plug-ins they embed; mExtension store
+  downloads (collections, queued items, favorites, recently used; queued but
+  not installed items have no uid); and the MotionVFX FxPlug plug-ins bundled
+  in the app. The store is read from a private read-only copy; a missing
+  store, app or folder is reported as a warning.
+- `fcp_search_motion_templates` accepts `source="cloud"` (and includes it by
+  default): Apple's content catalog bundled with Final Cut Pro Creator Studio
+  and downloaded to its container, with uid `Cloud:<UUID>`, the localized
+  name Final Cut shows, theme, and whether the package is bundled and/or
+  downloaded. Template records gain optional `localized_name`, `theme`,
+  `bundled` and `downloaded` fields, and `source` may be `"cloud"`.
+- `fcp_inspect_library` (all profiles, read-only) lists a `.fcpbundle`'s
+  events and projects with each clip's applied (non-intrinsic) effects
+  (display name, effect uid, effect type), unattributed effects, and the
+  project's `effectReferences`; `expected_effect_uids` reports which uids
+  Final Cut kept after an import. Every database is copied (with `-wal`/`-shm`)
+  and opened read-only.
+- WORKFLOWS.md recipe 13: MotionVFX and Apple catalog effects, then verify
+  the import with `fcp_inspect_library`.
 
 ### Fixed
 
@@ -100,8 +123,15 @@ All notable changes to fcp-mcp are documented here. Format based on
   Final Cut reports.
 - `fcpxml_prepare_import` accepts installed user Motion templates (`~/…`),
   built-in templates from every built-in root (including generators and
-  transitions), and `FxPlug:<UUID>` uids; uninstalled templates are refused
-  with a list of what is missing.
+  transitions), Apple catalog `Cloud:<UUID>` uids, and `FxPlug:<UUID>` uids;
+  uninstalled templates are refused with a list of what is missing.
+  `FxPlug:` uids of the MotionVFX plug-ins bundled in Final Cut Pro Creator
+  Studio are refused, because Final Cut drops them on import.
+- `fcpxml_add_video_effect` and the docs no longer recommend `FxPlug:<UUID>`
+  for third-party plug-ins: Final Cut Pro Creator Studio silently drops it
+  for the bundled MotionVFX plug-ins (as well as absolute paths and
+  `FFGaussianBlur`); MotionVFX is applied through its templates, and a
+  template downloaded while Final Cut is running may need a relaunch.
 - The FCPXML parser reads an asset's media URL from its
   `<media-rep kind="original-media">` child (FCPXML 1.9+) when the legacy
   `src` attribute is absent, so validation and QC no longer warn that such
@@ -113,7 +143,7 @@ All notable changes to fcp-mcp are documented here. Format based on
 
 ### Changed
 
-- Profile counts are `inspect=32`, `workflow=36`, `edit=92`, and `full=113`
+- Profile counts are `inspect=34`, `workflow=38`, `edit=94`, and `full=115`
   tools.
 
 ## v0.3.0 — 2026-08-09 — Transactional AI piloting

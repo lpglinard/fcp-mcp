@@ -65,7 +65,7 @@ def test_real_stdio_initialize_catalog_and_doctor(tmp_path: Path):
 
     assert report["package_version"] == "0.3.0"
     assert report["server_name"] == "fcp-mcp"
-    assert report["tool_count"] == 113
+    assert report["tool_count"] == 115
     assert report["prompt_count"] == 5
     assert report["resource_template_count"] == 3
     assert report["doctor_status"] in {"ready", "degraded"}
@@ -93,17 +93,17 @@ def test_quickstart_uses_stdio_without_writing_roundtrip(tmp_path: Path):
     assert result.returncode == 0, result.stderr or result.stdout
     payload = json.loads(result.stdout)
     assert payload["package_version"] == "0.3.0"
-    assert payload["tool_count"] == 113
+    assert payload["tool_count"] == 115
     assert payload["prompt_count"] == 5
     assert not roundtrip.exists()
 
 
 def test_profile_contract_includes_workflow_default():
     assert PROFILE_COUNTS == {
-        "inspect": (32, 2, 0),
-        "workflow": (36, 3, 3),
-        "edit": (92, 5, 3),
-        "full": (113, 5, 3),
+        "inspect": (34, 2, 0),
+        "workflow": (38, 3, 3),
+        "edit": (94, 5, 3),
+        "full": (115, 5, 3),
     }
 
 

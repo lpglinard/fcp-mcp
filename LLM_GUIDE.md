@@ -2,7 +2,7 @@
 
 MCP server giving you (Claude) professional-grade Final Cut Pro editing
 via FCPXML + AppleScript + ffprobe. The default `workflow` profile exposes
-36 tools, three prompts, and three workflow resources; `full` exposes 113
+38 tools, three prompts, and three workflow resources; `full` exposes 115
 tools across 14 categories and five prompts.
 Modified FCPXMLs are written alongside their input with a `_modified`
 suffix unless `output_path` is specified.
@@ -282,6 +282,15 @@ such as a 9:16 split screen (see WORKFLOWS.md recipe 9).
   `params_json` as `{"<key>": {"name": "<name>", "value": "<value>"}}`.
 - `fcpxml_add_transition_template` applies any transition uid; see
   WORKFLOWS.md recipe 10.
+- `fcp_search_motion_templates(source="cloud")` lists Apple's content catalog
+  in Final Cut Pro Creator Studio (split screens, titles, transitions,
+  generators) with uid `Cloud:<UUID>` and the localized name Final Cut shows.
+- MotionVFX: `fcp_list_motionvfx` returns each installed template's `~/` uid
+  (plus queued, not-installed items without a uid). Never use `FxPlug:<UUID>`
+  for the bundled MotionVFX plug-ins: Final Cut drops it on import. Templates
+  downloaded while Final Cut is running may need a Final Cut relaunch.
+- After an import, `fcp_inspect_library` lists each project's clips with the
+  effects Final Cut kept; pass `expected_effect_uids` to get found/missing.
 
 ## Media analysis (ffprobe + ffmpeg)
 
