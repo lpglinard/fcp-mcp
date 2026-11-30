@@ -118,7 +118,9 @@ def _validate_provenance_candidate(
         )
 
 
+# noinspection PyShadowingBuiltins
 def _emit_event_best_effort(event: dict[str, Any], *, format: str) -> None:
+    # noinspection PyBroadException
     try:
         emit_event(event, format=format)
     except Exception:  # noqa: BLE001 - logging cannot invalidate a committed pair

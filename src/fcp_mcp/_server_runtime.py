@@ -3255,7 +3255,6 @@ def fcpxml_import_srt(
         )
 
     mod = FCPXMLModifier(_resolve_input(path, suffixes={".fcpxml"}))
-    import xml.etree.ElementTree as ET
     prior_subtitle_count = len(
         mod.root.findall(".//title[@role='Titles.Subtitle']")
     )
@@ -4155,7 +4154,7 @@ def fcpxml_check_frame_rates(path: str) -> ToolOutcome[FrameRateCheckResult]:
         path: Path to .fcpxml file
     """
     doc = _parse_doc(path)
-    frame_rates = set()
+    frame_rates: set[float] = set()
     formats = []
     for format_id, fmt in doc.formats.items():
         formats.append(
@@ -5663,7 +5662,6 @@ def fcpxml_export_fcp7(
         path: Path to .fcpxml file
         output_path: Output file path
     """
-    import xml.etree.ElementTree as ET
 
     source = _resolve_input(path, suffixes={".fcpxml"})
     source_reference = _artifact_reference_for_path(source)
@@ -6537,6 +6535,7 @@ def media_scene_detect(
     )
 
 
+# noinspection PyShadowingBuiltins
 @TOOLS.tool(
     tool_class=ToolClass.OFFLINE_WRITE,
     safety_hints=OFFLINE_WRITE,
@@ -7268,7 +7267,7 @@ def puppet_multi_scene(
                 ErrorCode.INVALID_ARGUMENTS,
                 f"scenes_json[{index}] must be an object",
             )
-        raw_scene_name = scene.get("name", f"scene_{index + 1}")
+        raw_scene_name: object = scene.get("name", f"scene_{index + 1}")
         if isinstance(raw_scene_name, str):
             scene_name = raw_scene_name
         elif (

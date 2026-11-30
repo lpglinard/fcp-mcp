@@ -76,6 +76,7 @@ class MediaInfoResult(BaseModel):
     duration_seconds: FiniteFloat | None
     size_mb: FiniteFloat | None
     bitrate_kbps: FiniteFloat | None
+    # noinspection PyTypeHints
     streams: list[StreamRecord]
     raw_summary: RawSummary | None = None
 
@@ -144,6 +145,7 @@ class StreamListResult(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     schema_version: Literal["1"] = "1"
+    # noinspection PyTypeHints
     streams: list[StreamRecord]
 
 
