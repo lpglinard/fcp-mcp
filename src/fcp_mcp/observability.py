@@ -13,6 +13,7 @@ def _single_line(value: Any) -> str:
     return str(value).replace("\n", "\\n")
 
 
+# noinspection PyShadowingBuiltins
 def emit_event(
     event: Mapping[str, Any],
     *,

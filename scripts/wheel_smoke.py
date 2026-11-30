@@ -266,6 +266,7 @@ async def smoke_workflow(
         if validation.is_error or not isinstance(validation.structured_content, dict):
             raise SmokeFailure("legacy validation did not return typed success")
         validation_payload = validation.structured_content
+        # noinspection PySimplifyBooleanCheck
         if validation_payload.get("valid") is not True:
             raise SmokeFailure("workflow source failed legacy validation")
         if _text_content(validation) != validation_payload.get("summary"):

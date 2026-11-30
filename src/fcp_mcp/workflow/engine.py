@@ -165,6 +165,7 @@ class _DescriptorSnapshot:
             ) from None
 
     def close_preserving(self, primary: BaseException) -> None:
+        # noinspection PyBroadException
         try:
             self.close()
         except BaseException:  # noqa: BLE001 - active primary must survive cleanup
@@ -196,6 +197,7 @@ def _new_unlinked_descriptor(root: Path) -> tuple[int, tuple[int, int, int]]:
     def preserve_cleanup(primary: BaseException) -> None:
         cleanup: FCPMCPError | None = None
         if directory >= 0 and name is not None and created_identity is not None:
+            # noinspection PyBroadException
             try:
                 entry = os.stat(name, dir_fd=directory, follow_symlinks=False)
                 if _identity(entry) == created_identity:
@@ -210,6 +212,7 @@ def _new_unlinked_descriptor(root: Path) -> tuple[int, tuple[int, int, int]]:
         for owned in (descriptor, directory):
             if owned < 0:
                 continue
+            # noinspection PyBroadException
             try:
                 os.close(owned)
             except BaseException:  # noqa: BLE001 - cleanup cannot mask primary
@@ -357,6 +360,7 @@ def _snapshot_bytes(payload: bytes, root: Path) -> _DescriptorSnapshot:
         snapshot.verify()
         return snapshot
     except BaseException as primary:
+        # noinspection PyBroadException
         try:
             os.close(descriptor)
         except BaseException:  # noqa: BLE001 - cleanup cannot mask primary
@@ -447,6 +451,7 @@ def _snapshot_regular(
         for descriptor in (source, snapshot_fd):
             if descriptor < 0:
                 continue
+            # noinspection PyBroadException
             try:
                 os.close(descriptor)
             except BaseException:  # noqa: BLE001 - cleanup cannot mask primary
@@ -887,6 +892,7 @@ class WorkflowEngine:
         plan_sha256: str | None,
         receipts: tuple[OperationReceiptV1, ...],
     ) -> None:
+        # noinspection PyBroadException
         try:
             body = canonical_json(
                 {
