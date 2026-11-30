@@ -69,6 +69,10 @@ def library(tmp_path: Path) -> Path:
     other.write(bundle / "Other Event" / "Other Project" / library_inspection.DATABASE_NAME)
     other.write(bundle / "Other Event" / library_inspection.DATABASE_NAME)
     (bundle / "Not An Event").mkdir()
+    # Final Cut's cache and temp folders hold database copies; they are not events.
+    other.write(bundle / ".fcpcache" / "Cached" / library_inspection.DATABASE_NAME)
+    other.write(bundle / "__Temp" / library_inspection.DATABASE_NAME)
+    (bundle / "Linked Event").symlink_to(bundle / "Other Event")
     return bundle
 
 

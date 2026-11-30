@@ -302,8 +302,19 @@ def _matches(name: str, wanted: str) -> bool:
 
 
 def _sorted_dirs(folder: Path) -> list[Path]:
+    """Real sub-folders, skipping symlinks and Final Cut's hidden or internal folders.
+
+    ``.fcpcache`` is a symlink to the library itself and ``__Temp`` holds
+    scratch data; neither is an event or project.
+    """
     try:
-        return sorted(entry for entry in folder.iterdir() if entry.is_dir())
+        return sorted(
+            entry
+            for entry in folder.iterdir()
+            if entry.is_dir()
+            and not entry.is_symlink()
+            and not entry.name.startswith((".", "__"))
+        )
     except OSError:
         return []
 
